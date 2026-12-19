@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Eye, Pencil, Plus, Trash2, Archive } from "lucide-react";
+import { ChevronDown, Eye, Filter, Pencil, Plus, Search, Trash2, UserCheck, UserMinus, Users } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import { ConfirmActionModal } from "@/components/Modal";
@@ -13,12 +13,20 @@ import { fmtDate } from "@/lib/format";
 
 export default function EmployeesListPage() {
   const { user, refreshAuth } = useAuth();
-  const [data, setData] = useState<any>({ employees: [], departments: [], designations: [], deleted_items: [] });
+  const [data, setData] = useState<any>({
+    employees: [],
+    departments: [],
+    designations: [],
+    summary: { total: 0, active: 0, resigned: 0 },
+    deleted_items: [],
+  });
   const [q, setQ] = useState("");
   const [department, setDepartment] = useState("");
   const [designation, setDesignation] = useState("");
   const [status, setStatus] = useState("");
   const [archived, setArchived] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filterRef = useRef<HTMLDivElement>(null);
   const [msg, setMsg] = useState<{ type: "success" | "danger"; text: string } | null>(null);
   const [confirmDel, setConfirmDel] = useState<{ open: boolean; id: number; name: string }>({ open: false, id: 0, name: "" });
 
@@ -37,15 +45,22 @@ export default function EmployeesListPage() {
     if (user) void load();
   }, [user, load]);
 
-  const handleArchive = async (id: number) => {
-    try {
-      await apiFetch(`/api/employees/${id}/archive`, { method: "POST" });
-      setMsg({ type: "success", text: "Employee archive status updated." });
-      await load();
-    } catch (err: any) {
-      setMsg({ type: "danger", text: err?.message || "Failed to update archive status." });
-    }
-  };
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (filterRef.current && !filterRef.current.contains(e.target as Node)) {
+        setFiltersOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setFiltersOpen(false);
+    };
+    document.addEventListener("mousedown", onDocClick);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDocClick);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, []);
 
   const handleDelete = async () => {
     const { id } = confirmDel;
@@ -60,49 +75,141 @@ export default function EmployeesListPage() {
     }
   };
 
+  const activeFilterCount =
+    (department ? 1 : 0) + (designation ? 1 : 0) + (status ? 1 : 0) + (archived ? 1 : 0);
+
+  const resetFilters = () => {
+    setDepartment("");
+    setDesignation("");
+    setStatus("");
+    setArchived(false);
+  };
+
+  const summary = data.summary || { total: data.employees.length, active: 0, resigned: 0 };
+
   return (
-    <AppShell pageTitle="Employees">
+    <AppShell pageTitle="Employee Directory">
       {msg && <div className={`alert alert-${msg.type}`}>{msg.text}</div>}
 
-      <div className="filter-bar">
-        <div className="field">
-          <label>Search Employee</label>
-          <input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="ID, Faculty ID, Name, Email, Mobile..." />
+      {/* Three compact corporate summary cards */}
+      <section className="emp-summary-grid" aria-label="Employee Summary">
+        <div className="emp-summary-card">
+          <div>
+            <div className="emp-summary-label">Total Employees</div>
+            <div className="emp-summary-num">{summary.total}</div>
+          </div>
+          <span className="emp-summary-icon" aria-hidden="true">
+            <Users size={18} />
+          </span>
         </div>
-        <div className="field">
-          <label>Department</label>
-          <select value={department} onChange={(e) => setDepartment(e.target.value)}>
-            <option value="">All Departments</option>
-            {data.departments.map((d: string) => (
-              <option key={d} value={d}>{d}</option>
-            ))}
-          </select>
+
+        <div className="emp-summary-card">
+          <div>
+            <div className="emp-summary-label">Active Employees</div>
+            <div className="emp-summary-num">{summary.active}</div>
+          </div>
+          <span className="emp-summary-icon is-active" aria-hidden="true">
+            <UserCheck size={18} />
+          </span>
         </div>
-        <div className="field">
-          <label>Designation</label>
-          <select value={designation} onChange={(e) => setDesignation(e.target.value)}>
-            <option value="">All Designations</option>
-            {data.designations.map((d: string) => (
-              <option key={d} value={d}>{d}</option>
-            ))}
-          </select>
+
+        <div className="emp-summary-card">
+          <div>
+            <div className="emp-summary-label">Resigned Employees</div>
+            <div className="emp-summary-num">{summary.resigned}</div>
+          </div>
+          <span className="emp-summary-icon is-resigned" aria-hidden="true">
+            <UserMinus size={18} />
+          </span>
         </div>
-        <div className="field" style={{ maxWidth: 160 }}>
-          <label>Status</label>
-          <select value={status} onChange={(e) => setStatus(e.target.value)}>
-            <option value="">All</option>
-            <option value="Active">Active</option>
-            <option value="On Notice">On Notice</option>
-            <option value="Resigned">Resigned</option>
-            <option value="Inactive">Inactive</option>
-          </select>
+      </section>
+
+      {/* Simple Top Toolbar */}
+      <div className="dir-toolbar no-print">
+        <div className="dir-search-wrap">
+          <Search size={15} className="dir-search-icon" aria-hidden="true" />
+          <input
+            type="text"
+            className="dir-search-input"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Search Employee by ID, Name, Email or Mobile..."
+            aria-label="Search Employee"
+          />
         </div>
-        <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, fontWeight: 600 }}>
-          <input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} />
-          Archived Only
-        </label>
-        <div className="action-group" style={{ marginLeft: "auto" }}>
-          <ModuleExcelTools moduleKey="employees" exportQuery={`q=${encodeURIComponent(q)}&department=${encodeURIComponent(department)}`} />
+
+        <div className="dir-actions">
+          {/* Combined Filters Dropdown */}
+          <div ref={filterRef} className={`torii-dropdown-wrap${filtersOpen ? " is-open" : ""}`}>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm torii-dropdown-btn"
+              aria-expanded={filtersOpen}
+              onClick={() => setFiltersOpen((v) => !v)}
+            >
+              <Filter size={13} />
+              <span>Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}</span>
+              <ChevronDown size={13} className="torii-dropdown-chevron" />
+            </button>
+
+            {filtersOpen && (
+              <div className="torii-filter-popover" role="dialog" aria-label="Employee Filters">
+                <div className="form-group">
+                  <label>Department</label>
+                  <select value={department} onChange={(e) => setDepartment(e.target.value)}>
+                    <option value="">All Departments</option>
+                    {data.departments.map((d: string) => (
+                      <option key={d} value={d}>{d}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="form-group">
+                  <label>Designation</label>
+                  <select value={designation} onChange={(e) => setDesignation(e.target.value)}>
+                    <option value="">All Designations</option>
+                    {data.designations.map((d: string) => (
+                      <option key={d} value={d}>{d}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="form-group">
+                  <label>Status</label>
+                  <select value={status} onChange={(e) => setStatus(e.target.value)}>
+                    <option value="">All Statuses</option>
+                    <option value="Active">Active</option>
+                    <option value="On Notice">On Notice</option>
+                    <option value="Resigned">Resigned</option>
+                    <option value="Inactive">Inactive</option>
+                  </select>
+                </div>
+
+                <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 600, cursor: "pointer" }}>
+                  <input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} />
+                  <span>Show Archived Records Only</span>
+                </label>
+
+                <div style={{ display: "flex", justifyContent: "space-between", paddingTop: 6, borderTop: "1px solid var(--border)" }}>
+                  <button type="button" className="btn btn-outline btn-sm" onClick={resetFilters}>
+                    Reset
+                  </button>
+                  <button type="button" className="btn btn-primary btn-sm" onClick={() => setFiltersOpen(false)}>
+                    Done
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Combined Import / Export Dropdown */}
+          <ModuleExcelTools
+            combined
+            moduleKey="employees"
+            exportQuery={`q=${encodeURIComponent(q)}&department=${encodeURIComponent(department)}`}
+          />
+
+          {/* Add Employee Button */}
           {user?.is_admin && (
             <Link href="/employees/add" className="btn btn-primary btn-sm">
               <Plus size={14} /> Add Employee
@@ -111,51 +218,76 @@ export default function EmployeesListPage() {
         </div>
       </div>
 
+      {/* Clean Employee Directory Table */}
       <div className="card">
         <div className="card-header">
-          <h2 className="card-title">Employee Directory ({data.employees.length})</h2>
+          <h2 className="card-title">Employee Directory</h2>
+          <span className="badge">{data.employees.length} shown</span>
         </div>
         <div className="table-responsive">
           <table>
             <thead>
               <tr>
                 <th>Employee ID</th>
-                <th>Full Name</th>
-                <th>Department &amp; Designation</th>
+                <th>Employee Name</th>
+                <th>Designation</th>
                 <th>Date of Joining</th>
-                <th>Contact</th>
                 <th>Status</th>
-                <th>Actions</th>
+                <th style={{ width: 120, textAlign: "center" }}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {data.employees.map((e: any) => (
                 <tr key={e.id}>
-                  <td><strong>{e.employee_id}</strong>{e.faculty_id ? <div style={{ fontSize: 11.5, color: "var(--muted-text)" }}>{e.faculty_id}</div> : null}</td>
-                  <td><Link href={`/employees/${e.id}`}><strong>{e.full_name}</strong></Link></td>
-                  <td>{e.department || "—"}<div style={{ fontSize: 11.5, color: "var(--muted-text)" }}>{e.designation || "—"}</div></td>
-                  <td style={{ whiteSpace: "nowrap" }}>{fmtDate(e.date_of_joining)}</td>
-                  <td style={{ fontSize: 12.5 }}>{e.mobile_number || "—"}<div style={{ color: "var(--muted-text)" }}>{e.torii_email || e.college_email || "—"}</div></td>
+                  <td><strong>{e.employee_id}</strong></td>
                   <td>
-                    <span className={`badge ${e.employee_status === "Active" ? "badge-green" : e.employee_status === "Resigned" ? "badge-red" : "badge-amber"}`}>
+                    <Link href={`/employees/${e.id}`} style={{ fontWeight: 600 }}>
+                      {e.full_name}
+                    </Link>
+                  </td>
+                  <td>{e.designation || "—"}</td>
+                  <td style={{ whiteSpace: "nowrap" }}>{fmtDate(e.date_of_joining)}</td>
+                  <td>
+                    <span
+                      className={`badge ${
+                        e.employee_status === "Active"
+                          ? "badge-green"
+                          : e.employee_status === "Resigned"
+                          ? "badge-red"
+                          : "badge-amber"
+                      }`}
+                    >
                       {e.employee_status}
                     </span>
                   </td>
-                  <td style={{ whiteSpace: "nowrap" }}>
-                    <div className="action-group">
-                      <Link href={`/employees/${e.id}`} className="btn btn-outline btn-sm"><Eye size={13} /> View</Link>
+                  <td style={{ textAlign: "center", whiteSpace: "nowrap" }}>
+                    <div className="action-group" style={{ justifyContent: "center" }}>
+                      <Link
+                        href={`/employees/${e.id}`}
+                        className="btn btn-outline btn-icon"
+                        title="View Employee Profile"
+                        aria-label={`View ${e.full_name}`}
+                      >
+                        <Eye size={14} />
+                      </Link>
                       {user?.is_admin && (
                         <>
-                          <Link href={`/employees/${e.id}/edit`} className="btn btn-outline btn-sm"><Pencil size={13} /> Edit</Link>
-                          <button type="button" className="btn btn-outline btn-sm" onClick={() => void handleArchive(e.id)}>
-                            <Archive size={13} /> {e.is_archived ? "Unarchive" : "Archive"}
-                          </button>
+                          <Link
+                            href={`/employees/${e.id}/edit`}
+                            className="btn btn-outline btn-icon"
+                            title="Edit Employee"
+                            aria-label={`Edit ${e.full_name}`}
+                          >
+                            <Pencil size={14} />
+                          </Link>
                           <button
                             type="button"
-                            className="btn btn-danger btn-sm"
+                            className="btn btn-danger btn-icon"
+                            title="Delete Employee"
+                            aria-label={`Delete ${e.full_name}`}
                             onClick={() => setConfirmDel({ open: true, id: e.id, name: `${e.employee_id} - ${e.full_name}` })}
                           >
-                            <Trash2 size={13} /> Delete
+                            <Trash2 size={14} />
                           </button>
                         </>
                       )}
@@ -165,7 +297,7 @@ export default function EmployeesListPage() {
               ))}
               {data.employees.length === 0 && (
                 <tr>
-                  <td colSpan={7}>No employees match the selected filters.</td>
+                  <td colSpan={6}>No employees match the selected criteria.</td>
                 </tr>
               )}
             </tbody>

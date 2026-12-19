@@ -13,6 +13,7 @@ export function ModuleExcelTools({
   templateHref,
   onUploadExcel,
   hideImport = false,
+  combined = false,
 }: {
   moduleKey: string;
   exportQuery?: string;
@@ -21,9 +22,10 @@ export function ModuleExcelTools({
   templateHref?: string;
   onUploadExcel?: () => void;
   hideImport?: boolean;
+  combined?: boolean;
 }) {
   const { user } = useAuth();
-  const [openMenu, setOpenMenu] = useState<"import" | "export" | null>(null);
+  const [openMenu, setOpenMenu] = useState<"import" | "export" | "combined" | null>(null);
   const groupRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -48,6 +50,113 @@ export function ModuleExcelTools({
   const resolvedPdfHref = pdfHref || `/api/import-export/module/${moduleKey}/export?${qs}fmt=pdf`;
   const resolvedTemplateHref = templateHref || `/api/import-export/module/${moduleKey}/template`;
 
+  const renderImportItems = () => (
+    <>
+      {user?.is_admin &&
+        (onUploadExcel ? (
+          <button
+            type="button"
+            className="torii-dropdown-item"
+            role="menuitem"
+            onClick={() => {
+              setOpenMenu(null);
+              onUploadExcel();
+            }}
+          >
+            <Upload size={14} />
+            <span>Upload Excel</span>
+          </button>
+        ) : (
+          <Link
+            href={`/import-export?module=${moduleKey}`}
+            className="torii-dropdown-item"
+            role="menuitem"
+            onClick={() => setOpenMenu(null)}
+          >
+            <Upload size={14} />
+            <span>Upload Excel</span>
+          </Link>
+        ))}
+      <a
+        href={resolvedTemplateHref}
+        className="torii-dropdown-item"
+        role="menuitem"
+        onClick={() => setOpenMenu(null)}
+      >
+        <FileSpreadsheet size={14} />
+        <span>Download Excel Template</span>
+      </a>
+    </>
+  );
+
+  const renderExportItems = () => (
+    <>
+      <a
+        href={resolvedExcelHref}
+        className="torii-dropdown-item"
+        role="menuitem"
+        onClick={() => setOpenMenu(null)}
+      >
+        <FileSpreadsheet size={14} />
+        <span>Download Excel Records</span>
+      </a>
+      <a
+        href={resolvedPdfHref}
+        className="torii-dropdown-item"
+        role="menuitem"
+        onClick={() => setOpenMenu(null)}
+      >
+        <FileText size={14} />
+        <span>Download PDF</span>
+      </a>
+      <button
+        type="button"
+        className="torii-dropdown-item"
+        role="menuitem"
+        onClick={() => {
+          setOpenMenu(null);
+          window.print();
+        }}
+      >
+        <Printer size={14} />
+        <span>Print Report</span>
+      </button>
+    </>
+  );
+
+  if (combined) {
+    return (
+      <div ref={groupRef} className="torii-dropdown-group no-print">
+        <div className={`torii-dropdown-wrap${openMenu === "combined" ? " is-open" : ""}`}>
+          <button
+            type="button"
+            className="btn btn-outline btn-sm torii-dropdown-btn"
+            aria-haspopup="menu"
+            aria-expanded={openMenu === "combined"}
+            onClick={() => setOpenMenu((m) => (m === "combined" ? null : "combined"))}
+          >
+            <FileSpreadsheet size={14} />
+            <span>Import / Export</span>
+            <ChevronDown size={13} className="torii-dropdown-chevron" />
+          </button>
+          {openMenu === "combined" && (
+            <div className="torii-dropdown-menu" role="menu">
+              {!hideImport && (
+                <>
+                  <div className="torii-dropdown-heading">Import</div>
+                  {renderImportItems()}
+                  <div className="torii-dropdown-divider" />
+                </>
+              )}
+              <div className="torii-dropdown-heading">Export</div>
+              {renderExportItems()}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div ref={groupRef} className="torii-dropdown-group no-print">
       {!hideImport && (
@@ -65,40 +174,7 @@ export function ModuleExcelTools({
           </button>
           {openMenu === "import" && (
             <div className="torii-dropdown-menu" role="menu">
-              {user?.is_admin &&
-                (onUploadExcel ? (
-                  <button
-                    type="button"
-                    className="torii-dropdown-item"
-                    role="menuitem"
-                    onClick={() => {
-                      setOpenMenu(null);
-                      onUploadExcel();
-                    }}
-                  >
-                    <Upload size={14} />
-                    <span>Upload Excel</span>
-                  </button>
-                ) : (
-                  <Link
-                    href={`/import-export?module=${moduleKey}`}
-                    className="torii-dropdown-item"
-                    role="menuitem"
-                    onClick={() => setOpenMenu(null)}
-                  >
-                    <Upload size={14} />
-                    <span>Upload Excel</span>
-                  </Link>
-                ))}
-              <a
-                href={resolvedTemplateHref}
-                className="torii-dropdown-item"
-                role="menuitem"
-                onClick={() => setOpenMenu(null)}
-              >
-                <FileSpreadsheet size={14} />
-                <span>Download Excel Template</span>
-              </a>
+              {renderImportItems()}
             </div>
           )}
         </div>
@@ -118,36 +194,7 @@ export function ModuleExcelTools({
         </button>
         {openMenu === "export" && (
           <div className="torii-dropdown-menu" role="menu">
-            <a
-              href={resolvedExcelHref}
-              className="torii-dropdown-item"
-              role="menuitem"
-              onClick={() => setOpenMenu(null)}
-            >
-              <FileSpreadsheet size={14} />
-              <span>Download Excel Records</span>
-            </a>
-            <a
-              href={resolvedPdfHref}
-              className="torii-dropdown-item"
-              role="menuitem"
-              onClick={() => setOpenMenu(null)}
-            >
-              <FileText size={14} />
-              <span>Download PDF</span>
-            </a>
-            <button
-              type="button"
-              className="torii-dropdown-item"
-              role="menuitem"
-              onClick={() => {
-                setOpenMenu(null);
-                window.print();
-              }}
-            >
-              <Printer size={14} />
-              <span>Print Report</span>
-            </button>
+            {renderExportItems()}
           </div>
         )}
       </div>

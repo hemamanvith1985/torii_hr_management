@@ -81,10 +81,23 @@ router.get("/", requireModuleAccess("employees"), (req, res) => {
     }>
   ).map((d) => d.designation);
 
+  const totalCount = (db.prepare("SELECT COUNT(*) AS c FROM hr_employee WHERE is_deleted = 0 AND is_archived = 0").get() as any).c;
+  const activeCount = (
+    db.prepare("SELECT COUNT(*) AS c FROM hr_employee WHERE is_deleted = 0 AND is_archived = 0 AND employee_status = 'Active'").get() as any
+  ).c;
+  const resignedCount = (
+    db.prepare("SELECT COUNT(*) AS c FROM hr_employee WHERE is_deleted = 0 AND is_archived = 0 AND employee_status = 'Resigned'").get() as any
+  ).c;
+
   res.json({
     employees: rows,
     departments,
     designations,
+    summary: {
+      total: totalCount,
+      active: activeCount,
+      resigned: resignedCount,
+    },
     deleted_items: getModuleRecycleItems("employees"),
   });
 });
