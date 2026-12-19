@@ -1,0 +1,19 @@
+{
+  "name": "torii-hr-management",
+  "version": "2.0.0",
+  "private": true,
+  "description": "TORII HR Management System — Next.js + TypeScript Monorepo",
+  "workspaces": [
+    "backend",
+    "frontend"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n BACKEND,FRONTEND -c yellow,cyan \"npm --workspace=backend run dev\" \"npm --workspace=frontend run dev\"",
+    "build": "npm --workspace=backend run build && npm --workspace=frontend run build",
+    "start": "node scripts/start-monorepo.mjs",
+    "test": "npm --workspace=backend run test"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0"
+  }
+}

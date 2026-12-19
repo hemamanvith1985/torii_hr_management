@@ -1,0 +1,650 @@
+import ExcelJS from "exceljs";
+import PDFDocument from "pdfkit";
+import { getDb } from "../db/connection.js";
+import { MONTH_NAMES, fmtDateDisplay, fmtNum, round2, todayIso } from "../utils/format.js";
+import {
+  buildAnnualLeaveSummary,
+  buildMonthlyAttendanceReport,
+  getCompletedServiceInfo,
+  getEmployeeLeaveBalance,
+} from "./leaveEngine.js";
+
+export const REPORT_CATALOG = [
+  { key: "daily_attendance", label: "Daily Attendance Report", adminOnly: false },
+  { key: "date_wise_leave", label: "Date-wise Leave Report", adminOnly: false },
+  { key: "monthly_attendance", label: "Monthly Attendance Report", adminOnly: false },
+  { key: "annual_attendance", label: "Annual Attendance Report", adminOnly: false },
+  { key: "employee_master", label: "Employee Master Report", adminOnly: false },
+  { key: "individual_leave", label: "Individual Employee Leave Report", adminOnly: false },
+  { key: "cl_balance", label: "CL Balance Report", adminOnly: false },
+  { key: "employee_leave_balance", label: "Employee-wise Leave Balance Report", adminOnly: false },
+  { key: "monthly_cl_credit", label: "Monthly CL Credit Report", adminOnly: false },
+  { key: "annual_cl_credit", label: "Annual CL Credit Report", adminOnly: false },
+  { key: "overall_leave_history", label: "Overall Leave History Report", adminOnly: false },
+  { key: "comp_off", label: "Comp Off Report", adminOnly: false },
+  { key: "lop", label: "LOP Report", adminOnly: false },
+  { key: "active_employees", label: "Active Employee Report", adminOnly: false },
+  { key: "resigned_employees", label: "Resigned Employee Report", adminOnly: false },
+  { key: "salary", label: "Salary Report (Admin Only)", adminOnly: true },
+  { key: "pending_documents", label: "Pending Documents Report", adminOnly: false },
+] as const;
+
+export interface ReportFilterParams {
+  year?: number | string;
+  month?: number | string;
+  department?: string;
+  employee_name?: string;
+  employee_id?: string;
+  from_date?: string;
+  to_date?: string;
+}
+
+function filterEmployees(params: ReportFilterParams, statusFilter?: string) {
+  const db = getDb();
+  let sql = "SELECT * FROM hr_employee WHERE is_deleted = 0 AND is_archived = 0";
+  const args: any[] = [];
+  if (statusFilter) {
+    sql += " AND employee_status = ?";
+    args.push(statusFilter);
+  }
+  if (params.employee_name?.trim()) {
+    sql += " AND full_name LIKE ?";
+    args.push(`%${params.employee_name.trim()}%`);
+  }
+  if (params.employee_id?.trim()) {
+    sql += " AND employee_id LIKE ?";
+    args.push(`%${params.employee_id.trim()}%`);
+  }
+  if (params.department?.trim()) {
+    sql += " AND lower(department) = lower(?)";
+    args.push(params.department.trim());
+  }
+  sql += " ORDER BY full_name, employee_id";
+  return db.prepare(sql).all(...args) as Array<Record<string, any>>;
+}
+
+function buildRecordFilterWhere(alias: string, dateCol: string, params: ReportFilterParams) {
+  const clauses: string[] = [];
+  const args: any[] = [];
+  if (params.employee_name?.trim()) {
+    clauses.push("e.full_name LIKE ?");
+    args.push(`%${params.employee_name.trim()}%`);
+  }
+  if (params.employee_id?.trim()) {
+    clauses.push("e.employee_id LIKE ?");
+    args.push(`%${params.employee_id.trim()}%`);
+  }
+  if (params.department?.trim()) {
+    clauses.push("lower(e.department) = lower(?)");
+    args.push(params.department.trim());
+  }
+  if (params.year) {
+    clauses.push(`CAST(substr(${alias}.${dateCol},1,4) AS INTEGER) = ?`);
+    args.push(Number(params.year));
+  }
+  if (params.month) {
+    clauses.push(`CAST(substr(${alias}.${dateCol},6,2) AS INTEGER) = ?`);
+    args.push(Number(params.month));
+  }
+  if (params.from_date) {
+    clauses.push(`${alias}.${dateCol} >= ?`);
+    args.push(params.from_date);
+  }
+  if (params.to_date) {
+    clauses.push(`${alias}.${dateCol} <= ?`);
+    args.push(params.to_date);
+  }
+  return { where: clauses.length ? `WHERE ${clauses.join(" AND ")}` : "", args };
+}
+
+export function generateReportDataset(reportKey: string, params: ReportFilterParams, isAdmin: boolean) {
+  const db = getDb();
+  const todayStr = todayIso();
+  const todayYear = Number(todayStr.slice(0, 4));
+  const todayMonth = Number(todayStr.slice(5, 7));
+  const year = Number(params.year || todayYear);
+  const month = Number(params.month || todayMonth);
+  const dept = (params.department || "").trim();
+  const search = (params.employee_name || params.employee_id || "").trim();
+
+  if (reportKey === "salary" && !isAdmin) {
+    throw new Error("Salary Report is restricted to HR Administrators.");
+  }
+
+  if (reportKey === "daily_attendance") {
+    const f = buildRecordFilterWhere("a", "date", params);
+    const items = db
+      .prepare(
+        `SELECT a.*, e.employee_id AS emp_code, e.full_name, e.department
+         FROM hr_dailyattendance a JOIN hr_employee e ON e.id = a.employee_id
+         ${f.where} ORDER BY a.date DESC, e.full_name`
+      )
+      .all(...f.args) as Array<any>;
+    return {
+      title: "Daily Attendance Report",
+      headers: ["Date", "Employee ID", "Employee Name", "Department", "Status", "Leave Type", "Day Mode", "Remarks"],
+      rows: items.map((r) => [
+        fmtDateDisplay(r.date),
+        r.emp_code,
+        r.full_name,
+        r.department || "—",
+        r.attendance_status,
+        r.leave_type || "—",
+        r.day_mode,
+        r.remarks || "",
+      ]),
+    };
+  }
+
+  if (reportKey === "date_wise_leave" || reportKey === "individual_leave") {
+    const f = buildRecordFilterWhere("l", "from_date", params);
+    const items = db
+      .prepare(
+        `SELECT l.*, e.employee_id AS emp_code, e.full_name, e.department
+         FROM hr_leaveapplication l JOIN hr_employee e ON e.id = l.employee_id
+         ${f.where} ORDER BY l.from_date DESC, e.full_name`
+      )
+      .all(...f.args) as Array<any>;
+    return {
+      title: reportKey === "individual_leave" ? "Individual Employee Leave Report" : "Date-wise Leave Report",
+      headers: [
+        "Employee ID", "Employee Name", "Department", "Leave Type",
+        "From Date", "To Date", "Days", "Status", "Reason", "Entry Date", "Remarks",
+      ],
+      rows: items.map((r) => [
+        r.emp_code,
+        r.full_name,
+        r.department || "—",
+        r.leave_type,
+        fmtDateDisplay(r.from_date),
+        fmtDateDisplay(r.to_date),
+        fmtNum(r.number_of_days),
+        r.approval_status,
+        r.reason || "",
+        fmtDateDisplay(r.entry_date),
+        r.remarks || "",
+      ]),
+    };
+  }
+
+  if (reportKey === "monthly_attendance") {
+    const data = buildMonthlyAttendanceReport(year, month, dept, search);
+    return {
+      title: `Monthly Attendance Report - ${MONTH_NAMES[month - 1]} ${year}`,
+      headers: [
+        "Sl. No.", "Employee ID", "Employee Name",
+        "CL Credited", "CL Utilised", "CL Balance",
+        "Comp Off Earned", "Comp Off Utilised", "Comp Off Balance",
+        "EL Credited", "EL Utilised", "EL Balance",
+        "PL Taken", "RH Taken", "LOP Days", "Total Leave Days", "Remarks",
+      ],
+      rows: data.map((r) => [
+        String(r.sl_no), r.employee_id, r.employee_name,
+        fmtNum(r.cl_credited), fmtNum(r.cl_utilised), fmtNum(r.cl_balance),
+        fmtNum(r.comp_off_earned), fmtNum(r.comp_off_utilised), fmtNum(r.comp_off_balance),
+        fmtNum(r.el_credited), fmtNum(r.el_utilised), fmtNum(r.el_balance),
+        fmtNum(r.pl_taken), fmtNum(r.rh_taken), fmtNum(r.lop_days), fmtNum(r.total_leave_days), r.remarks,
+      ]),
+    };
+  }
+
+  if (reportKey === "annual_attendance") {
+    const data = buildAnnualLeaveSummary(year, dept, search);
+    return {
+      title: `Annual Leave & Attendance Summary - ${year}`,
+      headers: [
+        "Employee ID", "Employee Name", "Department",
+        "Total CL Credited", "Total CL Utilised", "CL Balance",
+        "Total EL Credited", "Total EL Utilised", "EL Balance",
+        "Total Comp Off Earned", "Total Comp Off Utilised", "Comp Off Balance",
+        "Total PL", "Total RH", "Total LOP", "Overall Leave Days Taken",
+      ],
+      rows: data.map((r) => [
+        r.employee_id, r.employee_name, r.department || "—",
+        fmtNum(r.total_cl_credited), fmtNum(r.total_cl_utilised), fmtNum(r.cl_balance),
+        fmtNum(r.total_el_credited), fmtNum(r.total_el_utilised), fmtNum(r.el_balance),
+        fmtNum(r.total_comp_off_earned), fmtNum(r.total_comp_off_utilised), fmtNum(r.comp_off_balance),
+        fmtNum(r.total_pl), fmtNum(r.total_rh), fmtNum(r.total_lop), fmtNum(r.overall_leave_days),
+      ]),
+    };
+  }
+
+  if (reportKey === "employee_master" || reportKey === "active_employees") {
+    const emps = filterEmployees(params, reportKey === "active_employees" ? "Active" : undefined);
+    const headers = [
+      "Employee ID", "Faculty ID", "Full Name", "Department", "Designation",
+      "Date of Joining", "Date of Birth", "Gender", "Employment Type",
+      "Location", "Status", "Mobile", "Torii Email", "College Email",
+    ];
+    if (isAdmin && reportKey === "employee_master") {
+      headers.push("PAN", "Aadhaar", "PF/NPS", "Bank Name", "IFSC");
+    }
+    const rows = emps.map((e) => {
+      const base = [
+        e.employee_id, e.faculty_id || "—", e.full_name, e.department || "—", e.designation || "—",
+        fmtDateDisplay(e.date_of_joining), fmtDateDisplay(e.date_of_birth), e.gender || "—", e.employment_type || "—",
+        e.working_location || "—", e.employee_status, e.mobile_number || "—", e.torii_email || "—", e.college_email || "—",
+      ];
+      if (isAdmin && reportKey === "employee_master") {
+        base.push(e.pan_number || "—", e.aadhaar_number || "—", e.pf_nps_number || "—", e.bank_name || "—", e.ifsc_code || "—");
+      }
+      return base;
+    });
+    return {
+      title: reportKey === "active_employees" ? "Active Employee Report" : "Employee Master Report",
+      headers,
+      rows,
+    };
+  }
+
+  if (reportKey === "cl_balance") {
+    const emps = filterEmployees(params);
+    return {
+      title: `CL Balance Report - ${year}`,
+      headers: ["Employee ID", "Employee Name", "Department", "Status", "CL Opening", "CL Credited", "CL Available", "CL Utilised", "CL Balance"],
+      rows: emps.map((e) => {
+        const bal = getEmployeeLeaveBalance(e.id, "CL", year);
+        return [
+          e.employee_id, e.full_name, e.department || "—", e.employee_status,
+          fmtNum(bal.opening), fmtNum(bal.credited), fmtNum(bal.available), fmtNum(bal.utilised), fmtNum(bal.balance),
+        ];
+      }),
+    };
+  }
+
+  if (reportKey === "employee_leave_balance") {
+    const sys = db.prepare("SELECT cl_first_month_rule FROM hr_systemsetting WHERE id = 1").get() as { cl_first_month_rule?: string };
+    const emps = filterEmployees(params);
+    return {
+      title: `Employee-wise Leave Balance Report - ${year}`,
+      headers: [
+        "Employee ID", "Employee Name", "Department", "Date of Joining",
+        "Completed Service", "Leave Eligibility", "Credit Method",
+        "CL Opening", "CL Credited", "CL Utilised", "CL Balance",
+        "EL Balance", "Comp Off Balance", "LOP Days", "Next CL Credit Date",
+      ],
+      rows: emps.map((e) => {
+        const svc = getCompletedServiceInfo(e.date_of_joining, todayStr, sys?.cl_first_month_rule || "after_first_month");
+        const cl = getEmployeeLeaveBalance(e.id, "CL", year);
+        const el = getEmployeeLeaveBalance(e.id, "EL", year);
+        const co = getEmployeeLeaveBalance(e.id, "Comp Off", year);
+        const lop = (db.prepare("SELECT COALESCE(SUM(days), 0) AS t FROM hr_loprecord WHERE employee_id = ? AND year = ?").get(e.id, year) as any).t || 0;
+        return [
+          e.employee_id, e.full_name, e.department || "—", fmtDateDisplay(e.date_of_joining),
+          svc.duration_label, svc.eligibility_label, svc.credit_method,
+          fmtNum(cl.opening), fmtNum(cl.credited), fmtNum(cl.utilised), fmtNum(cl.balance),
+          fmtNum(el.balance), fmtNum(co.balance), fmtNum(lop), fmtDateDisplay(svc.next_cl_credit_date),
+        ];
+      }),
+    };
+  }
+
+  if (reportKey === "monthly_cl_credit") {
+    const sys = db.prepare("SELECT cl_first_month_rule FROM hr_systemsetting WHERE id = 1").get() as { cl_first_month_rule?: string };
+    const clauses = ["c.leave_type = 'CL'", "c.year = ?"];
+    const args: any[] = [year];
+    if (params.month) {
+      clauses.push("c.month = ?");
+      args.push(Number(params.month));
+    }
+    if (params.employee_name?.trim()) {
+      clauses.push("e.full_name LIKE ?");
+      args.push(`%${params.employee_name.trim()}%`);
+    }
+    if (params.employee_id?.trim()) {
+      clauses.push("e.employee_id LIKE ?");
+      args.push(`%${params.employee_id.trim()}%`);
+    }
+    if (params.department?.trim()) {
+      clauses.push("lower(e.department) = lower(?)");
+      args.push(params.department.trim());
+    }
+    const credits = db
+      .prepare(
+        `SELECT c.*, e.employee_id AS emp_code, e.full_name, e.department, e.date_of_joining
+         FROM hr_leavecredit c JOIN hr_employee e ON e.id = c.employee_id
+         WHERE ${clauses.join(" AND ")} ORDER BY c.month, c.credit_date, e.full_name`
+      )
+      .all(...args) as Array<any>;
+    return {
+      title: `Monthly CL Credit Report - ${year}`,
+      headers: ["Credit Date", "Month / Year", "Employee ID", "Employee Name", "Department", "Service Duration", "Credit Method", "CL Credited", "Source", "Remarks"],
+      rows: credits.map((c) => {
+        const svc = getCompletedServiceInfo(c.date_of_joining, c.credit_date, sys?.cl_first_month_rule || "after_first_month");
+        return [
+          fmtDateDisplay(c.credit_date),
+          `${MONTH_NAMES[c.month - 1]} ${c.year}`,
+          c.emp_code,
+          c.full_name,
+          c.department || "—",
+          svc.duration_label,
+          svc.credit_method,
+          fmtNum(c.credits),
+          c.source,
+          c.remarks || "",
+        ];
+      }),
+    };
+  }
+
+  if (reportKey === "annual_cl_credit") {
+    const sys = db.prepare("SELECT cl_first_month_rule FROM hr_systemsetting WHERE id = 1").get() as { cl_first_month_rule?: string };
+    const emps = filterEmployees(params);
+    return {
+      title: `Annual CL Credit Report - ${year}`,
+      headers: [
+        "Employee ID", "Employee Name", "Department", "Date of Joining",
+        "Completed Service", "Credit Method", "1st Anniversary Date",
+        "Next CL Credit Date", "CL Opening", "CL Credited", "CL Utilised", "CL Balance",
+      ],
+      rows: emps.map((e) => {
+        const svc = getCompletedServiceInfo(e.date_of_joining, todayStr, sys?.cl_first_month_rule || "after_first_month");
+        const cl = getEmployeeLeaveBalance(e.id, "CL", year);
+        return [
+          e.employee_id, e.full_name, e.department || "—", fmtDateDisplay(e.date_of_joining),
+          svc.duration_label, svc.credit_method, fmtDateDisplay(svc.first_anniversary),
+          fmtDateDisplay(svc.next_cl_credit_date), fmtNum(cl.opening), fmtNum(cl.credited), fmtNum(cl.utilised), fmtNum(cl.balance),
+        ];
+      }),
+    };
+  }
+
+  if (reportKey === "overall_leave_history") {
+    const filterClauses = (alias: string, extraWhere: string) => {
+      const clauses = [extraWhere];
+      const args: any[] = [];
+      if (params.employee_name?.trim()) {
+        clauses.push("e.full_name LIKE ?");
+        args.push(`%${params.employee_name.trim()}%`);
+      }
+      if (params.employee_id?.trim()) {
+        clauses.push("e.employee_id LIKE ?");
+        args.push(`%${params.employee_id.trim()}%`);
+      }
+      if (params.department?.trim()) {
+        clauses.push("lower(e.department) = lower(?)");
+        args.push(params.department.trim());
+      }
+      return { where: clauses.join(" AND "), args };
+    };
+    const crF = filterClauses("c", "c.year = ?");
+    const credits = db
+      .prepare(`SELECT c.*, e.employee_id AS emp_code, e.full_name, e.department FROM hr_leavecredit c JOIN hr_employee e ON e.id = c.employee_id WHERE ${crF.where}`)
+      .all(year, ...crF.args) as Array<any>;
+    const apF = filterClauses("a", "CAST(substr(a.from_date,1,4) AS INTEGER) = ?");
+    const apps = db
+      .prepare(`SELECT a.*, e.employee_id AS emp_code, e.full_name, e.department FROM hr_leaveapplication a JOIN hr_employee e ON e.id = a.employee_id WHERE ${apF.where}`)
+      .all(year, ...apF.args) as Array<any>;
+    const lpF = filterClauses("l", "l.year = ?");
+    const lops = db
+      .prepare(`SELECT l.*, e.employee_id AS emp_code, e.full_name, e.department FROM hr_loprecord l JOIN hr_employee e ON e.id = l.employee_id WHERE ${lpF.where}`)
+      .all(year, ...lpF.args) as Array<any>;
+
+    const combined: Array<{ sortDate: string; row: string[] }> = [];
+    for (const c of credits) {
+      combined.push({
+        sortDate: c.credit_date,
+        row: [fmtDateDisplay(c.credit_date), "Credit", c.emp_code, c.full_name, c.department || "—", c.leave_type, `+${fmtNum(c.credits)}`, c.source, c.remarks || ""],
+      });
+    }
+    for (const a of apps) {
+      combined.push({
+        sortDate: a.from_date,
+        row: [fmtDateDisplay(a.from_date), "Leave Entry", a.emp_code, a.full_name, a.department || "—", a.leave_type, `-${fmtNum(a.number_of_days)}`, a.approval_status, a.reason || a.remarks || ""],
+      });
+    }
+    for (const l of lops) {
+      combined.push({
+        sortDate: l.date,
+        row: [fmtDateDisplay(l.date), "LOP", l.emp_code, l.full_name, l.department || "—", "LOP", `-${fmtNum(l.days)}`, l.source, l.reason || l.remarks || ""],
+      });
+    }
+    combined.sort((a, b) => (a.sortDate < b.sortDate ? 1 : -1));
+    return {
+      title: `Overall Leave History - ${year}`,
+      headers: ["Date", "Record Type", "Employee ID", "Employee Name", "Department", "Leave Type", "Days (+Credit / -Used)", "Status / Source", "Reason / Remarks"],
+      rows: combined.map((x) => x.row),
+    };
+  }
+
+  if (reportKey === "comp_off") {
+    const f = buildRecordFilterWhere("c", "worked_date", params);
+    const items = db
+      .prepare(
+        `SELECT c.*, e.employee_id AS emp_code, e.full_name
+         FROM hr_compoffrecord c JOIN hr_employee e ON e.id = c.employee_id
+         ${f.where} ORDER BY e.full_name, c.worked_date DESC`
+      )
+      .all(...f.args) as Array<any>;
+    return {
+      title: "Comp Off Report",
+      headers: ["Employee ID", "Employee Name", "Worked Date", "Worked Day", "Comp Off Earned", "Availed Date", "Utilised", "Expiry Date", "Row Balance", "Approval Status", "Remarks"],
+      rows: items.map((r) => {
+        const exp = r.expiry_date && todayStr > r.expiry_date && r.approval_status === "Approved"
+          ? Math.max(0, Number(r.comp_off_earned) - Number(r.comp_off_utilised))
+          : 0;
+        const rowBal = r.approval_status === "Approved" ? Math.max(0, round2(Number(r.comp_off_earned) - Number(r.comp_off_utilised) - exp)) : 0;
+        return [
+          r.emp_code, r.full_name, fmtDateDisplay(r.worked_date), r.worked_day || "—",
+          fmtNum(r.comp_off_earned), fmtDateDisplay(r.availed_date), fmtNum(r.comp_off_utilised),
+          fmtDateDisplay(r.expiry_date), fmtNum(rowBal), r.approval_status, r.remarks || "",
+        ];
+      }),
+    };
+  }
+
+  if (reportKey === "lop") {
+    const f = buildRecordFilterWhere("l", "date", params);
+    const items = db
+      .prepare(
+        `SELECT l.*, e.employee_id AS emp_code, e.full_name, e.department
+         FROM hr_loprecord l JOIN hr_employee e ON e.id = l.employee_id
+         ${f.where} ORDER BY l.date DESC, e.full_name`
+      )
+      .all(...f.args) as Array<any>;
+    return {
+      title: "Loss of Pay (LOP) Report",
+      headers: ["Employee ID", "Employee Name", "Department", "Date", "Month", "Year", "LOP Days", "Source", "Reason", "Remarks"],
+      rows: items.map((r) => [
+        r.emp_code, r.full_name, r.department || "—", fmtDateDisplay(r.date),
+        MONTH_NAMES[r.month - 1], String(r.year), fmtNum(r.days), r.source, r.reason || "", r.remarks || "",
+      ]),
+    };
+  }
+
+  if (reportKey === "resigned_employees") {
+    const clauses: string[] = [];
+    const args: any[] = [];
+    if (params.employee_name?.trim()) {
+      clauses.push("e.full_name LIKE ?");
+      args.push(`%${params.employee_name.trim()}%`);
+    }
+    if (params.employee_id?.trim()) {
+      clauses.push("e.employee_id LIKE ?");
+      args.push(`%${params.employee_id.trim()}%`);
+    }
+    if (params.department?.trim()) {
+      clauses.push("lower(e.department) = lower(?)");
+      args.push(params.department.trim());
+    }
+    const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+    const items = db
+      .prepare(
+        `SELECT r.*, e.employee_id AS emp_code, e.full_name, e.department, e.designation, e.date_of_joining
+         FROM hr_resignedemployee r JOIN hr_employee e ON e.id = r.employee_id ${where} ORDER BY r.last_working_date DESC`
+      )
+      .all(...args) as Array<any>;
+    return {
+      title: "Resigned Employee Report",
+      headers: [
+        "Employee ID", "Employee Name", "Department", "Designation", "Date of Joining",
+        "Resignation Date", "Last Working Date", "Duration", "Notice Period", "Handover",
+        "Assets Returned", "Experience Letter", "Relieving Letter", "F&F Status", "Remarks",
+      ],
+      rows: items.map((r) => [
+        r.emp_code, r.full_name, r.department || "—", r.designation || "—",
+        fmtDateDisplay(r.date_of_joining), fmtDateDisplay(r.resignation_date), fmtDateDisplay(r.last_working_date),
+        computeEmploymentDuration(r.date_of_joining, r.last_working_date), r.notice_period_served || "—",
+        r.handover_status, r.assets_returned, r.experience_letter_status, r.relieving_letter_status,
+        r.fnf_settlement_status, r.remarks || "",
+      ]),
+    };
+  }
+
+  if (reportKey === "salary") {
+    const emps = filterEmployees(params);
+    return {
+      title: `Restricted Salary Report (${MONTH_NAMES[month - 1]} ${year})`,
+      headers: ["Employee ID", "Employee Name", "Designation", "Department", "Monthly Salary", "Annual CTC", "Effective Date", "Monthly LOP Days", "Remarks"],
+      rows: emps.map((e) => {
+        const sal = db.prepare("SELECT * FROM hr_salarydetail WHERE employee_id = ?").get(e.id) as Record<string, any> | undefined;
+        const lopM = (db.prepare("SELECT COALESCE(SUM(days), 0) AS t FROM hr_loprecord WHERE employee_id = ? AND year = ? AND month = ?").get(e.id, year, month) as any).t || 0;
+        return [
+          e.employee_id, e.full_name, e.designation || "—", e.department || "—",
+          sal ? Number(sal.monthly_salary).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "0.00",
+          sal ? Number(sal.annual_ctc).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "0.00",
+          sal ? fmtDateDisplay(sal.effective_date) : "—",
+          fmtNum(lopM),
+          sal?.remarks || "",
+        ];
+      }),
+    };
+  }
+
+  if (reportKey === "pending_documents") {
+    const clauses = ["d.status = 'Pending'"];
+    const args: any[] = [];
+    if (params.employee_name?.trim()) {
+      clauses.push("e.full_name LIKE ?");
+      args.push(`%${params.employee_name.trim()}%`);
+    }
+    if (params.employee_id?.trim()) {
+      clauses.push("e.employee_id LIKE ?");
+      args.push(`%${params.employee_id.trim()}%`);
+    }
+    if (params.department?.trim()) {
+      clauses.push("lower(e.department) = lower(?)");
+      args.push(params.department.trim());
+    }
+    const items = db
+      .prepare(
+        `SELECT d.*, e.employee_id AS emp_code, e.full_name, e.department
+         FROM hr_employeedocument d JOIN hr_employee e ON e.id = d.employee_id
+         WHERE ${clauses.join(" AND ")} ORDER BY e.full_name`
+      )
+      .all(...args) as Array<any>;
+    return {
+      title: "Pending Documents Report",
+      headers: ["Employee ID", "Employee Name", "Department", "Document Category", "Document Title", "Status", "Remarks"],
+      rows: items.map((d) => [d.emp_code, d.full_name, d.department || "—", d.category, d.document_title, d.status, d.remarks || ""]),
+    };
+  }
+
+  throw new Error(`Unknown report key: ${reportKey}`);
+}
+
+export function computeEmploymentDuration(dojStr: string | null | undefined, lwdStr: string | null | undefined): string {
+  if (!dojStr || !lwdStr) return "—";
+  const doj = new Date(dojStr.slice(0, 10));
+  const lwd = new Date(lwdStr.slice(0, 10));
+  if (Number.isNaN(doj.getTime()) || Number.isNaN(lwd.getTime()) || lwd < doj) return "—";
+  let totalMonths = (lwd.getFullYear() - doj.getFullYear()) * 12 + (lwd.getMonth() - doj.getMonth());
+  if (lwd.getDate() < doj.getDate()) totalMonths = Math.max(0, totalMonths - 1);
+  const years = Math.floor(totalMonths / 12);
+  const months = totalMonths % 12;
+  return `${years} Year${years !== 1 ? "s" : ""} ${months} Month${months !== 1 ? "s" : ""}`;
+}
+
+export async function exportGenericExcelBuffer(title: string, headers: string[], rows: string[][]): Promise<Buffer> {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet(title.replace(/[\\/?*\[\]:]/g, " ").slice(0, 31) || "Report");
+
+  ws.getCell(1, 1).value = `TORII MINDS LLP - ${title}`;
+  ws.getCell(1, 1).font = { bold: true, size: 13, color: { argb: "FF0F1E36" } };
+  ws.getCell(2, 1).value = `Generated on: ${fmtDateDisplay(todayIso())}`;
+  ws.getCell(2, 1).font = { italic: true, size: 9, color: { argb: "FF4B5563" } };
+
+  const headerRowIdx = 4;
+  const thinBorder: Partial<ExcelJS.Borders> = {
+    top: { style: "thin", color: { argb: "FFD1D5DB" } },
+    left: { style: "thin", color: { argb: "FFD1D5DB" } },
+    bottom: { style: "thin", color: { argb: "FFD1D5DB" } },
+    right: { style: "thin", color: { argb: "FFD1D5DB" } },
+  };
+
+  headers.forEach((h, i) => {
+    const cell = ws.getCell(headerRowIdx, i + 1);
+    cell.value = h;
+    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF0F1E36" } };
+    cell.font = { bold: true, size: 10, color: { argb: "FFFFFFFF" } };
+    cell.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
+    cell.border = thinBorder;
+  });
+
+  rows.forEach((row, rIdx) => {
+    row.forEach((val, cIdx) => {
+      const cell = ws.getCell(headerRowIdx + 1 + rIdx, cIdx + 1);
+      cell.value = String(val ?? "");
+      if (cIdx < 2 && headers[cIdx].includes("ID")) {
+        cell.numFmt = "@";
+      }
+      cell.border = thinBorder;
+      cell.alignment = { vertical: "middle", wrapText: true };
+    });
+  });
+
+  headers.forEach((h, i) => {
+    const maxLen = Math.max(h.length, ...rows.slice(0, 200).map((r) => String(r[i] ?? "").length));
+    ws.getColumn(i + 1).width = Math.min(Math.max(maxLen + 4, 12), 40);
+  });
+
+  ws.views = [{ state: "frozen", ySplit: 4 }];
+  const buf = await wb.xlsx.writeBuffer();
+  return Buffer.from(buf);
+}
+
+export async function exportGenericPdfBuffer(title: string, headers: string[], rows: string[][]): Promise<Buffer> {
+  return new Promise((resolve) => {
+    const doc = new PDFDocument({ layout: "landscape", size: "A4", margin: 24 });
+    const chunks: Buffer[] = [];
+    doc.on("data", (c) => chunks.push(c));
+    doc.on("end", () => resolve(Buffer.concat(chunks)));
+
+    doc.fillColor("#0F1E36").font("Helvetica-Bold").fontSize(13).text(`TORII MINDS LLP — ${title}`);
+    doc.fillColor("#4B5563").font("Helvetica").fontSize(8.5).text(`Generated on: ${fmtDateDisplay(todayIso())} | Total Records: ${rows.length}`);
+    doc.moveDown(0.6);
+
+    const startX = 24;
+    const totalW = 841.89 - 48;
+    const colW = totalW / Math.max(1, headers.length);
+    let y = doc.y;
+
+    const drawHdr = () => {
+      doc.rect(startX, y, totalW, 24).fill("#0F1E36");
+      doc.fillColor("#FFFFFF").font("Helvetica-Bold").fontSize(7.5);
+      headers.forEach((h, i) => {
+        doc.text(h, startX + i * colW + 3, y + 6, { width: colW - 6, align: "left", ellipsis: true });
+      });
+      y += 24;
+    };
+    drawHdr();
+
+    const safeRows = rows.length ? rows : [["No matching records found.", ...Array(Math.max(0, headers.length - 1)).fill("")]];
+    safeRows.forEach((row, idx) => {
+      const rowH = 20;
+      if (y + rowH > 560) {
+        doc.addPage();
+        y = 24;
+        drawHdr();
+      }
+      if (idx % 2 === 1) doc.rect(startX, y, totalW, rowH).fill("#F8FAFC");
+      doc.rect(startX, y, totalW, rowH).stroke("#CBD5E1");
+      doc.fillColor("#000000").font("Helvetica").fontSize(7);
+      row.forEach((val, i) => {
+        doc.text(String(val ?? ""), startX + i * colW + 3, y + 5, { width: colW - 6, align: "left", ellipsis: true });
+      });
+      y += rowH;
+    });
+    doc.end();
+  });
+}

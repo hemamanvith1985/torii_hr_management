@@ -1,22 +1,18 @@
 @echo off
-title Torii HR Management System (Local Server)
+title TORII HR Management System
 cd /d "%~dp0"
 
-if not exist ".venv\Scripts\python.exe" (
-    echo First-time setup has not been run yet. Please double-click "Install Torii HRMS.bat" first.
-    pause
-    exit /b 1
+if not exist "node_modules" (
+  echo Dependencies not installed yet. Running Install Torii HRMS.bat first...
+  call "Install Torii HRMS.bat"
 )
 
-set TORII_DEBUG=0
-echo Ensuring database schema is up to date...
-".venv\Scripts\python.exe" manage.py migrate --noinput
+if not exist "frontend\.next" (
+  echo Building Next.js + TypeScript application...
+  call npm run build
+)
 
-echo.
-echo Starting TORII HR MANAGEMENT SYSTEM at http://127.0.0.1:8000
-echo Keep this window open while using the HR website.
-echo To stop safely, press Ctrl+C or run "Stop Website.bat".
-echo.
-
-".venv\Scripts\python.exe" manage.py run_torii_server --port 8000
+echo Starting TORII HR MANAGEMENT SYSTEM on http://127.0.0.1:8000 ...
+start "" cmd /c "timeout /t 3 >nul && start http://127.0.0.1:8000"
+node scripts/start-monorepo.mjs
 pause

@@ -1,12 +1,12 @@
 services:
   - type: web
     name: torii-hr-management
-    runtime: python
+    runtime: node
     plan: free
-    buildCommand: pip install -r requirements.txt
-    startCommand: sh -c 'python manage.py migrate --noinput && waitress-serve --listen=0.0.0.0:${PORT:-8000} torii_hrms.wsgi:application'
+    buildCommand: npm install && npm run build
+    startCommand: npm run start
     envVars:
       - key: TORII_SECRET_KEY
         generateValue: true
-      - key: PYTHON_VERSION
-        value: 3.12.10
+      - key: NODE_VERSION
+        value: 20

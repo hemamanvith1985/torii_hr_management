@@ -1,0 +1,282 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+
+const testDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "torii-ts-test-"));
+process.env.TORII_HR_DATA_DIR = testDataDir;
+process.env.NODE_ENV = "test";
+
+import { createApp } from "../src/app.js";
+import { closeDb, getDb } from "../src/db/connection.js";
+import { createBackup, restoreBackupFromFile } from "../src/services/backup.js";
+import { getCompletedServiceInfo, getEmployeeLeaveBalance, previewAutomaticClCredits, syncAutomaticClCredits } from "../src/services/leaveEngine.js";
+import { exportMonthlyStatementExcelBuffer, exportMonthlyStatementPdfBuffer } from "../src/services/monthlyStatement.js";
+import { hashPasswordDjangoCompatible, verifyPasswordDjangoCompatible } from "../src/utils/auth.js";
+
+function startTestServer() {
+  const app = createApp();
+  const server = http.createServer(app);
+  return new Promise<{ server: http.Server; baseUrl: string }>((resolve) => {
+    server.listen(0, "127.0.0.1", () => {
+      const addr = server.address() as { port: number };
+      resolve({ server, baseUrl: `http://127.0.0.1:${addr.port}` });
+    });
+  });
+}
+
+async function reqWithCookie(baseUrl: string, pathname: string, init: RequestInit = {}, cookie = "") {
+  const res = await fetch(`${baseUrl}${pathname}`, {
+    ...init,
+    headers: {
+      ...(init.body && !(init.body instanceof FormData) ? { "Content-Type": "application/json" } : {}),
+      ...(cookie ? { Cookie: cookie } : {}),
+      ...(init.headers as Record<string, string> | undefined),
+    },
+  });
+  const setCookie = res.headers.get("set-cookie");
+  const nextCookie = setCookie ? setCookie.split(";")[0] : cookie;
+  const text = await res.text();
+  let json: any = null;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    // binary/text
+  }
+  return { status: res.status, json, text, cookie: nextCookie };
+}
+
+test.after(() => {
+  closeDb();
+  fs.rmSync(testDataDir, { recursive: true, force: true });
+});
+
+test("Django pbkdf2_sha256 compatibility & end-to-end HRMS workflows", async () => {
+  // 1. Verify Django-compatible pbkdf2 hashing & verification
+  const hash = hashPasswordDjangoCompatible("SecretPass123!");
+  assert.ok(hash.startsWith("pbkdf2_sha256$"));
+  assert.equal(verifyPasswordDjangoCompatible("SecretPass123!", hash), true);
+  assert.equal(verifyPasswordDjangoCompatible("WrongPass", hash), false);
+
+  const { server, baseUrl } = await startTestServer();
+  try {
+    // 2. Setup status & Admin creation
+    const s0 = await reqWithCookie(baseUrl, "/api/auth/setup-status");
+    assert.equal(s0.status, 200);
+    assert.equal(s0.json.needs_setup, true);
+
+    const setupRes = await reqWithCookie(baseUrl, "/api/auth/setup", {
+      method: "POST",
+      body: JSON.stringify({ full_name: "Torii Admin", email: "admin@toriiminds.local", password: "AdminPass123!" }),
+    });
+    assert.equal(setupRes.status, 200);
+    let cookie = setupRes.cookie;
+    assert.ok(cookie.includes("torii_session="));
+
+    // 3. Create Employees (preserving leading zeros)
+    const emp1 = await reqWithCookie(
+      baseUrl,
+      "/api/employees",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          employee_id: "0023",
+          full_name: "Sample FirstYear",
+          department: "TORII",
+          designation: "Trainer",
+          date_of_joining: "2026-01-01",
+          employee_status: "Active",
+        }),
+      },
+      cookie
+    );
+    assert.equal(emp1.status, 201);
+    assert.equal(emp1.json.employee_id, "0023");
+
+    const emp2 = await reqWithCookie(
+      baseUrl,
+      "/api/employees",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          employee_id: "0007",
+          full_name: "Sample Veteran",
+          department: "TORII",
+          designation: "Lead",
+          date_of_joining: "2024-01-01",
+          employee_status: "Active",
+        }),
+      },
+      cookie
+    );
+    assert.equal(emp2.status, 201);
+
+    // 4. Verify Auto CL policy (<1 yr = Monthly 1 CL, 1+ yr = Annual 12 CL, no overlap)
+    const svc1 = getCompletedServiceInfo("2026-01-01", "2026-06-15", "after_first_month");
+    assert.equal(svc1.completed_one_year, false);
+    assert.equal(svc1.credit_method, "Monthly");
+
+    const svc2 = getCompletedServiceInfo("2024-01-01", "2026-06-15", "after_first_month");
+    assert.equal(svc2.completed_one_year, true);
+    assert.equal(svc2.credit_method, "Annual");
+
+    const db = getDb();
+    db.prepare("UPDATE hr_systemsetting SET cl_auto_credit_enabled = 1, cl_first_month_rule = 'after_first_month', cl_auto_effective_from = '2026-01-01' WHERE id = 1").run();
+    const firstSync = syncAutomaticClCredits("2026-05-15");
+    assert.ok(firstSync.created > 0);
+    // Restart / repeat idempotency: zero duplicates
+    const secondSync = syncAutomaticClCredits("2026-05-15");
+    assert.equal(secondSync.created, 0);
+
+    const emp1Bal = getEmployeeLeaveBalance(emp1.json.id, "CL", 2026);
+    assert.equal(emp1Bal.credited, 4); // Feb, Mar, Apr, May 2026 = 4 CL
+    const emp2Bal = getEmployeeLeaveBalance(emp2.json.id, "CL", 2026);
+    assert.equal(emp2Bal.credited, 12); // 2nd anniversary Jan 1, 2026 = 12 CL
+
+    // 5. Generate Monthly HR Statement & test automatic sync on CL/SCL/OD leave actions
+    const genRes = await reqWithCookie(
+      baseUrl,
+      "/api/reports/monthly-statement/generate",
+      { method: "POST", body: JSON.stringify({ year: 2026, month: 5 }) },
+      cookie
+    );
+    assert.equal(genRes.status, 200);
+
+    // Apply 1d CL + 1d SCL + 0.5d OD -> Only CL should reduce CL balance
+    const clApply = await reqWithCookie(
+      baseUrl,
+      "/api/leaves/apply",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          employee_pk: emp1.json.id,
+          leave_date: "2026-05-10",
+          leave_type: "CL",
+          day_unit: "Full Day",
+          remarks: "Family event",
+        }),
+      },
+      cookie
+    );
+    assert.equal(clApply.status, 201);
+
+    const sclApply = await reqWithCookie(
+      baseUrl,
+      "/api/leaves/apply",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          employee_pk: emp1.json.id,
+          leave_date: "2026-05-11",
+          leave_type: "SCL",
+          day_unit: "Full Day",
+          remarks: "Special event",
+        }),
+      },
+      cookie
+    );
+    assert.equal(sclApply.status, 201);
+
+    const odApply = await reqWithCookie(
+      baseUrl,
+      "/api/leaves/apply",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          employee_pk: emp1.json.id,
+          leave_date: "2026-05-12",
+          leave_type: "OD",
+          day_unit: "Half Day",
+          remarks: "Campus duty",
+        }),
+      },
+      cookie
+    );
+    assert.equal(odApply.status, 201);
+
+    const updatedBal = getEmployeeLeaveBalance(emp1.json.id, "CL", 2026);
+    assert.equal(updatedBal.utilised, 1);
+    assert.equal(updatedBal.balance, 3);
+
+    // Verify Monthly HR Statement auto-synced
+    const stmtGet = await reqWithCookie(baseUrl, "/api/reports/monthly-statement?year=2026&month=5", {}, cookie);
+    const stmtRow = stmtGet.json.rows.find((r: any) => r.emp_id === "0023");
+    assert.equal(stmtRow.cl_utilised, 1);
+    assert.equal(stmtRow.cl_balance, 3);
+
+    // 6. Test Export Buffers (Excel & PDF)
+    const xlsxBuf = await exportMonthlyStatementExcelBuffer(stmtGet.json.rows, 2026, 5);
+    assert.ok(xlsxBuf.length > 2000);
+    const pdfBuf = await exportMonthlyStatementPdfBuffer(stmtGet.json.rows, 2026, 5);
+    assert.ok(pdfBuf.subarray(0, 4).toString("utf-8") === "%PDF");
+
+    // 7. Test Soft Delete + Recycle Bin Restore + Permanent Delete dependency guard
+    const delLeave = await reqWithCookie(baseUrl, `/api/leaves/application/${clApply.json.id}`, { method: "DELETE" }, cookie);
+    assert.equal(delLeave.status, 200);
+    assert.equal(getEmployeeLeaveBalance(emp1.json.id, "CL", 2026).balance, 4);
+
+    const restoreRes = await reqWithCookie(
+      baseUrl,
+      `/api/settings/recycle-bin/${delLeave.json.recycle_bin_id}/restore`,
+      { method: "POST" },
+      cookie
+    );
+    assert.equal(restoreRes.status, 200);
+    assert.equal(getEmployeeLeaveBalance(emp1.json.id, "CL", 2026).balance, 3);
+
+    // Employee with history cannot be permanently deleted
+    const delEmp = await reqWithCookie(baseUrl, `/api/employees/${emp1.json.id}`, { method: "DELETE" }, cookie);
+    assert.equal(delEmp.status, 200);
+    const purgeBlocked = await reqWithCookie(
+      baseUrl,
+      `/api/settings/recycle-bin/${delEmp.json.recycle_bin_id}/permanent-delete`,
+      { method: "POST" },
+      cookie
+    );
+    assert.equal(purgeBlocked.status, 400);
+    assert.ok(purgeBlocked.json.error.includes("blocked"));
+
+    // Restore employee cleanly
+    const restEmp = await reqWithCookie(
+      baseUrl,
+      `/api/settings/recycle-bin/${delEmp.json.recycle_bin_id}/restore`,
+      { method: "POST" },
+      cookie
+    );
+    assert.equal(restEmp.status, 200);
+
+    // 8. Test Daily Attendance & LOP side effects
+    const attSave = await reqWithCookie(
+      baseUrl,
+      "/api/attendance",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          date: "2026-05-18",
+          entries: [{ employee_pk: emp1.json.id, attendance_status: "Half Day LOP", day_mode: "Half Day", remarks: "Half day" }],
+        }),
+      },
+      cookie
+    );
+    assert.equal(attSave.status, 200);
+    assert.equal(attSave.json.saved_count, 1);
+
+    // 9. Test Encrypted Backup & Restore
+    const bak = await createBackup({ backupType: "Manual", password: "BackupSecret99", includeDocuments: true, notes: "TS test backup" });
+    assert.ok(fs.existsSync(bak.file_path));
+    const restBak = await restoreBackupFromFile(bak.file_path, "BackupSecret99");
+    assert.ok(restBak.safety_backup.endsWith(".zip"));
+
+    // 10. Dashboard KPIs & preview check
+    const dash = await reqWithCookie(baseUrl, "/api/dashboard?year=2026", {}, cookie);
+    assert.equal(dash.status, 200);
+    assert.equal(dash.json.kpis.total_employees, 2);
+
+    const preview = previewAutomaticClCredits("2026-05-15");
+    assert.equal(preview.ready_count, 0);
+  } finally {
+    server.close();
+  }
+});
