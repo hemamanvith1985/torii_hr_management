@@ -1,0 +1,137 @@
+{% extends "hr/base.html" %}
+{% load hr_tags %}
+{% block page_title %}Upload Excel — {{ module_meta.title }}{% endblock %}
+{% block content %}
+
+<div class="card">
+  <div class="card-header">
+    <h2 class="card-title">Upload Excel for {{ module_meta.title }} (.xlsx / .xls)</h2>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <a href="{% url 'module_excel_template' module_key %}" class="btn btn-outline btn-sm">Download Excel Template</a>
+      <a href="{{ back_href }}" class="btn btn-navy btn-sm">&larr; Back to {{ module_meta.title }}</a>
+    </div>
+  </div>
+
+  <form method="post" enctype="multipart/form-data" id="moduleUploadForm">
+    {% csrf_token %}
+    <input type="hidden" name="step" value="analyze">
+    <div class="dropzone" id="excelDropzone">
+      <div style="font-size:15px;font-weight:700;margin-bottom:4px;">Drag &amp; Drop your Excel file here, or click to browse</div>
+      <div style="font-size:12.5px;color:#5C5C69;margin-bottom:10px;">Supports .xlsx and .xls formats (including multi-sheet workbooks &amp; merged headers)</div>
+      <input type="file" name="excel_file" id="excelFileInput" accept=".xlsx,.xls" required style="max-width:340px;margin:0 auto;">
+      <div id="selectedFileName" style="margin-top:8px;font-size:12.5px;font-weight:600;color:var(--link-color);"></div>
+    </div>
+    <div class="filter-bar" style="margin-top:12px;">
+      <div class="field" style="max-width:160px;">
+        <label>Default Year (if missing in dates)</label>
+        <input type="number" name="default_year" value="{{ default_year }}" min="2020" max="2035">
+      </div>
+      <button type="submit" class="btn btn-primary">Preview &amp; Validate Excel</button>
+    </div>
+  </form>
+</div>
+
+{% if import_result %}
+<div class="card">
+  <div class="card-header">
+    <h2 class="card-title">Import Completed — {{ module_meta.title }}</h2>
+    <a href="{{ back_href }}" class="btn btn-primary btn-sm">View Imported Records in {{ module_meta.title }}</a>
+  </div>
+  <div class="kpi-grid">
+    <div class="kpi-card green"><div class="kpi-label">Employees Created</div><div class="kpi-value">{{ import_result.employees_created }}</div></div>
+    <div class="kpi-card"><div class="kpi-label">Attendance Saved</div><div class="kpi-value">{{ import_result.attendance_created }}</div></div>
+    <div class="kpi-card"><div class="kpi-label">Leaves Imported</div><div class="kpi-value">{{ import_result.leaves_created }}</div></div>
+    <div class="kpi-card"><div class="kpi-label">Comp Off Imported</div><div class="kpi-value">{{ import_result.comp_off_created }}</div></div>
+    <div class="kpi-card red"><div class="kpi-label">LOP Imported</div><div class="kpi-value">{{ import_result.lop_created }}</div></div>
+    <div class="kpi-card amber"><div class="kpi-label">Skipped / Duplicates</div><div class="kpi-value">{{ import_result.skipped }}</div></div>
+  </div>
+  {% if import_result.warnings %}
+    <div class="alert alert-warning">
+      <strong>Validation Notices:</strong>
+      <ul style="margin:6px 0 0 18px;">
+        {% for w in import_result.warnings|slice:":30" %}<li>{{ w }}</li>{% endfor %}
+      </ul>
+    </div>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if staged_meta %}
+<form method="post">
+  {% csrf_token %}
+  <input type="hidden" name="step" value="commit">
+  <input type="hidden" name="token" value="{{ staged_meta.token }}">
+  <div class="card">
+    <div class="card-header"><h2 class="card-title">Preview &amp; Column Mapping — {{ staged_meta.original_filename }}</h2></div>
+    {% for s in staged_meta.sheets %}
+      <div class="inner-panel">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+          <div><strong>Sheet: {{ s.sheet_name }}</strong> <span class="badge">{{ s.row_count }} row(s)</span></div>
+          <select name="sheet_type_{{ forloop.counter0 }}" style="width:260px;">
+            {% for val, lbl in sheet_type_choices %}
+              <option value="{{ val }}" {% if s.detected_type == val %}selected{% endif %}>{{ lbl }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        {% if s.warnings %}
+          <div class="alert alert-warning">
+            <strong>Detected Validation Issues:</strong>
+            <ul style="margin:4px 0 0 18px;">{% for w in s.warnings %}<li>{{ w }}</li>{% endfor %}</ul>
+          </div>
+        {% endif %}
+
+        {% if s.headers %}
+          {% with field_opts=target_field_options|dict_get:s.detected_type %}
+          {% if field_opts %}
+            <div class="form-grid" style="grid-template-columns:repeat(auto-fill, minmax(180px, 1fr));gap:8px;margin-bottom:10px;">
+              {% for h in s.headers %}
+                {% with col_idx=forloop.counter0 %}
+                {% with current_target=s.mapping|dict_get:col_idx %}
+                <div class="form-group">
+                  <label style="font-size:11px;">Col {{ forloop.counter }}: {{ h|default:"(Blank)"|truncatechars:22 }}</label>
+                  <select name="col_map_{{ forloop.parentloop.counter0 }}_{{ col_idx }}" style="font-size:12px;padding:4px 6px;">
+                    {% for f_val, f_lbl in field_opts %}
+                      <option value="{{ f_val }}" {% if current_target == f_val %}selected{% endif %}>{{ f_lbl }}</option>
+                    {% endfor %}
+                  </select>
+                </div>
+                {% endwith %}
+                {% endwith %}
+              {% endfor %}
+            </div>
+          {% endif %}
+          {% endwith %}
+        {% endif %}
+
+        {% if s.preview_rows %}
+          <div class="table-responsive">
+            <table>
+              <thead><tr><th>Row</th>{% for h in s.headers %}<th>{{ h|default:"—" }}</th>{% endfor %}</tr></thead>
+              <tbody>
+                {% for pr in s.preview_rows %}
+                  <tr><td>{{ pr.row_num }}</td>{% for v in pr.values %}<td>{{ v|truncatechars:30 }}</td>{% endfor %}</tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% endif %}
+      </div>
+    {% endfor %}
+
+    <div class="alert alert-warning">
+      <label style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
+        <input type="checkbox" name="allow_overwrite" value="1">
+        <span>Confirm updating existing records if matching ID/date already exists (unchecked = prevent overwriting).</span>
+      </label>
+      <label style="display:flex;align-items:center;gap:8px;">
+        <input type="checkbox" name="create_unmatched" value="1">
+        <span>Create basic employee profile if a name in this Excel sheet is not yet in Employee Master.</span>
+      </label>
+    </div>
+
+    <button type="submit" class="btn btn-primary">Confirm &amp; Import Now</button>
+  </div>
+</form>
+{% endif %}
+{% endblock %}

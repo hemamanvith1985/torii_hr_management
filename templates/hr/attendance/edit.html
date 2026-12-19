@@ -1,0 +1,54 @@
+{% extends "hr/base.html" %}
+{% load hr_tags %}
+{% block page_title %}Edit Daily Attendance{% endblock %}
+{% block content %}
+<div class="card" style="max-width:680px;">
+  <div class="card-header">
+    <h2 class="card-title">Edit Attendance — {{ record.employee.full_name }} ({{ record.employee.employee_id }})</h2>
+    <span class="badge badge-amber">{{ record.employee.department|default:"No Department" }}</span>
+  </div>
+  <form method="post">
+    {% csrf_token %}
+    <input type="hidden" name="department" value="{{ selected_dept }}">
+    <input type="hidden" name="q" value="{{ search_query }}">
+    <div class="form-grid">
+      <div class="form-group">
+        <label for="id_att_date">Attendance Date</label>
+        <input type="date" id="id_att_date" name="date" value="{{ record.date|date:'Y-m-d' }}" required>
+      </div>
+      <div class="form-group">
+        <label for="id_att_status">Attendance Status</label>
+        <select id="id_att_status" name="attendance_status" class="att-status-select" data-pk="edit" required>
+          {% for val, label in status_choices %}
+            <option value="{{ val }}" {% if record.attendance_status == val %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="leave_type_edit">Leave Type</label>
+        <select id="leave_type_edit" name="leave_type">
+          {% for val, label in leave_type_choices %}
+            <option value="{{ val }}" {% if record.leave_type == val %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="day_mode_edit">Full / Half Day</label>
+        <select id="day_mode_edit" name="day_mode">
+          {% for val, label in day_mode_choices %}
+            <option value="{{ val }}" {% if record.day_mode == val %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group" style="grid-column:1 / -1;">
+        <label for="id_att_remarks">Remarks</label>
+        <textarea id="id_att_remarks" name="remarks" rows="3" placeholder="Optional remarks">{{ record.remarks }}</textarea>
+      </div>
+    </div>
+    <div style="margin-top:16px;display:flex;gap:8px;flex-wrap:wrap;">
+      <button type="submit" class="btn btn-primary">Save Changes</button>
+      <a href="{{ back_url }}" class="btn btn-outline">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

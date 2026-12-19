@@ -1,0 +1,136 @@
+{% extends "hr/base.html" %}
+{% load hr_tags %}
+{% block page_title %}Employees{% endblock %}
+{% block content %}
+{% include "hr/includes/module_excel_tools.html" with module_key="employees" %}
+<div class="card">
+  <div class="card-header">
+    <h2 class="card-title">Employee Directory ({{ employees|length }})</h2>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <a href="?q={{ filters.q }}&department={{ filters.department }}&designation={{ filters.designation }}&status={{ filters.status }}&export=excel" class="btn btn-outline btn-sm">Export to Excel</a>
+      {% if is_hr_admin %}
+        <a href="{% url 'excel_import' %}" class="btn btn-outline btn-sm">Import from Excel</a>
+        <a href="{% url 'employee_create' %}" class="btn btn-primary btn-sm">
+          <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+          <span>Add Employee</span>
+        </a>
+      {% endif %}
+    </div>
+  </div>
+
+  <form method="get" class="filter-bar">
+    <div class="field">
+      <label>Search Name / ID / Email / Mobile</label>
+      <input type="text" name="q" value="{{ filters.q }}" placeholder="Search employee...">
+    </div>
+    <div class="field">
+      <label>Department</label>
+      <select name="department">
+        <option value="">All Departments</option>
+        {% for d in departments %}
+          <option value="{{ d }}" {% if filters.department == d %}selected{% endif %}>{{ d }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label>Designation</label>
+      <select name="designation">
+        <option value="">All Designations</option>
+        {% for d in designations %}
+          <option value="{{ d }}" {% if filters.designation == d %}selected{% endif %}>{{ d }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field" style="max-width:160px;">
+      <label>Status</label>
+      <select name="status">
+        <option value="">All Statuses</option>
+        <option value="Active" {% if filters.status == 'Active' %}selected{% endif %}>Active</option>
+        <option value="On Notice" {% if filters.status == 'On Notice' %}selected{% endif %}>On Notice</option>
+        <option value="Resigned" {% if filters.status == 'Resigned' %}selected{% endif %}>Resigned</option>
+        <option value="Inactive" {% if filters.status == 'Inactive' %}selected{% endif %}>Inactive</option>
+      </select>
+    </div>
+    <div class="field" style="max-width:150px;">
+      <label>View</label>
+      <select name="archived">
+        <option value="0" {% if not filters.archived %}selected{% endif %}>Current Records</option>
+        <option value="1" {% if filters.archived %}selected{% endif %}>Archived Only</option>
+      </select>
+    </div>
+    <button type="submit" class="btn btn-navy btn-sm">Filter</button>
+    <a href="{% url 'employee_list' %}" class="btn btn-outline btn-sm">Reset</a>
+  </form>
+
+  <div class="table-responsive">
+    <table>
+      <thead>
+        <tr>
+          <th>Employee ID</th>
+          <th>Faculty ID</th>
+          <th>Full Name</th>
+          <th>Department</th>
+          <th>Designation</th>
+          <th>Date of Joining</th>
+          <th>Status</th>
+          <th>Torii Email</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for emp in employees %}
+        <tr>
+          <td><strong>{{ emp.employee_id }}</strong></td>
+          <td>{{ emp.faculty_id|default:"—" }}</td>
+          <td><a href="{% url 'employee_detail' emp.pk %}">{{ emp.full_name }}</a></td>
+          <td>{{ emp.department|default:"—" }}</td>
+          <td>{{ emp.designation|default:"—" }}</td>
+          <td>{{ emp.date_of_joining|fmt_date }}</td>
+          <td>
+            {% if emp.employee_status == 'Active' %}
+              <span class="badge badge-green">Active</span>
+            {% elif emp.employee_status == 'Resigned' %}
+              <span class="badge badge-red">Resigned</span>
+            {% elif emp.employee_status == 'On Notice' %}
+              <span class="badge badge-amber">On Notice</span>
+            {% else %}
+              <span class="badge">{{ emp.employee_status }}</span>
+            {% endif %}
+          </td>
+          <td>{{ emp.torii_email|default:"—" }}</td>
+          <td style="white-space:nowrap;">
+            <div class="action-group">
+              <a href="{% url 'employee_detail' emp.pk %}" class="btn btn-outline btn-sm">
+                <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                <span>View</span>
+              </a>
+              {% if is_hr_admin %}
+                <a href="{% url 'employee_edit' emp.pk %}" class="btn btn-primary btn-sm">
+                  <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+                  <span>Edit</span>
+                </a>
+                <form method="post" action="{% url 'employee_delete' emp.pk %}" style="margin:0;">
+                  {% csrf_token %}
+                  <button type="submit" class="btn btn-danger btn-sm"
+                          data-confirm-title="Delete Employee"
+                          data-confirm-msg="Move {{ emp.full_name|escapejs }} ({{ emp.employee_id|escapejs }}) to Recycle Bin? Linked attendance, leave, and salary history stay preserved."
+                          data-confirm-btn="Move to Recycle Bin"
+                          data-confirm-class="btn-danger">
+                    <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+                    <span>Delete</span>
+                  </button>
+                </form>
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="9">No matching employees found.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% include "hr/includes/module_recycle_bin.html" with module_key="employees" module_title="Employees" %}
+{% endblock %}

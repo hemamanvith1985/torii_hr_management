@@ -1,0 +1,33 @@
+{% extends "hr/base.html" %}
+{% block page_title %}Edit Leave Credit{% endblock %}
+{% block content %}
+<div class="card" style="max-width:640px;">
+  <div class="card-header">
+    <h2 class="card-title">Edit Leave Credit — {{ credit.employee.full_name }} ({{ credit.employee.employee_id }})</h2>
+  </div>
+  <form method="post">
+    {% csrf_token %}
+    <div class="form-grid">
+      <div class="form-group"><label>Employee</label>{{ form.employee }}</div>
+      <div class="form-group">
+        <label>Leave Type</label>
+        <select name="leave_type" id="id_leave_type">
+          {% for code, lbl in policy_choices %}
+            <option value="{{ code }}" {% if form.instance.leave_type == code %}selected{% endif %}>{{ lbl }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group"><label>Year</label>{{ form.year }}</div>
+      <div class="form-group"><label>Month (1-12)</label>{{ form.month }}</div>
+      <div class="form-group"><label>Credit Date</label>{{ form.credit_date }}</div>
+      <div class="form-group"><label>Credits</label>{{ form.credits }}</div>
+      <div class="form-group"><label>Source</label>{{ form.source }}</div>
+      <div class="form-group"><label>Remarks</label>{{ form.remarks }}</div>
+    </div>
+    <div style="margin-top:14px;display:flex;gap:8px;">
+      <button type="submit" class="btn btn-primary">Save Changes</button>
+      <a href="{% url 'leave_management' %}?year={{ credit.year }}" class="btn btn-outline">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

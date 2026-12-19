@@ -1,0 +1,169 @@
+{% extends "hr/base.html" %}
+{% load hr_tags %}
+{% block page_title %}Leave History — {{ employee.full_name }} ({{ selected_year }}){% endblock %}
+{% block content %}
+
+<div class="card">
+  <div class="card-header">
+    <div>
+      <h2 class="card-title">{{ employee.full_name }} ({{ employee.employee_id }}) — {{ selected_year }} Leave History &amp; Balances</h2>
+      <div class="text-muted" style="font-size:12.5px;">
+        {{ employee.designation|default:"—" }} | {{ employee.department|default:"—" }} |
+        DOJ: <strong>{{ employee.date_of_joining|fmt_date }}</strong> |
+        Service: <strong>{{ service.duration_label }}</strong> |
+        Credit Method: <strong>{{ service.credit_method }}</strong>
+        {% if service.next_cl_credit_date %}
+          | Next CL Credit: <strong>{{ service.next_cl_credit_date|fmt_date }} (+{{ service.next_cl_credit_amount|floatformat:"-2" }})</strong>
+        {% endif %}
+      </div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <a href="{% url 'leave_management' %}?year={{ selected_year }}&emp={{ employee.pk }}#recordLeaveCard" class="btn btn-primary btn-sm">+ Record Leave</a>
+      <form method="post" action="{% url 'leave_employee_clear' employee.pk %}?year={{ selected_year }}" style="margin:0;" onsubmit="return confirm('Delete all {{ selected_year }} opening balances, credits, and leave transactions for {{ employee.full_name|escapejs }}? The employee profile will be kept.');">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-danger btn-sm">Delete {{ selected_year }} Leave Records</button>
+      </form>
+      <a href="{% url 'leave_management' %}?year={{ selected_year }}" class="btn btn-outline btn-sm">&larr; Back to Leave Management</a>
+    </div>
+  </div>
+
+  <div class="kpi-grid" style="margin-bottom:0;">
+    <div class="kpi-card {% if balances.CL.balance > 0 %}green{% elif balances.CL.balance == 0 %}amber{% else %}red{% endif %}">
+      <div class="kpi-label">CL Balance</div>
+      <div class="kpi-value">{{ balances.CL.balance|floatformat:"-2" }}</div>
+    </div>
+    <div class="kpi-card green"><div class="kpi-label">EL Balance</div><div class="kpi-value">{{ balances.EL.balance|floatformat:"-2" }}</div></div>
+    <div class="kpi-card amber"><div class="kpi-label">Comp Off Balance</div><div class="kpi-value">{{ balances|dict_get:'Comp Off'|dict_get:'balance'|floatformat:"-2" }}</div></div>
+    <div class="kpi-card red"><div class="kpi-label">LOP Days ({{ selected_year }})</div><div class="kpi-value">{{ lop_total|floatformat:"-2" }}</div></div>
+  </div>
+</div>
+
+<!-- 12-Month CL Ledger -->
+<div class="card">
+  <div class="card-header">
+    <h2 class="card-title">Monthly CL Breakdown ({{ selected_year }})</h2>
+    <span class="badge">{{ service.eligibility_label }}</span>
+  </div>
+  <div class="table-responsive">
+    <table>
+      <thead>
+        <tr>
+          <th>Month</th><th>Opening Balance</th><th>New CL Credited</th><th>Total Available</th><th>CL Utilised</th><th>Closing Balance</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for m in cl_ledger %}
+        <tr>
+          <td><strong>{{ m.month_name }}</strong></td>
+          <td>{{ m.opening_balance|floatformat:"-2" }}</td>
+          <td>{% if m.credited %}<span class="badge badge-green">+{{ m.credited|floatformat:"-2" }}</span>{% else %}0{% endif %}</td>
+          <td>{{ m.available|floatformat:"-2" }}</td>
+          <td>{{ m.utilised|floatformat:"-2" }}</td>
+          <td><strong>{{ m.closing_balance|floatformat:"-2" }}</strong></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header"><h2 class="card-title">Edit Opening Balances ({{ selected_year }})</h2></div>
+  <form method="post">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="save_openings">
+    <input type="hidden" name="year" value="{{ selected_year }}">
+    <div class="form-grid">
+      {% for code in opening_codes %}
+      <div class="form-group">
+        <label>{{ code }} Opening Balance</label>
+        <input type="number" step="0.5" name="opening_{{ code }}" value="{{ openings|dict_get:code|default:'0' }}">
+      </div>
+      {% endfor %}
+    </div>
+    <button type="submit" class="btn btn-primary" style="margin-top:12px;">Save Opening Balances</button>
+  </form>
+</div>
+
+<div class="grid-2">
+  <div class="card">
+    <div class="card-header"><h2 class="card-title">Leave Credits ({{ selected_year }})</h2></div>
+    <div class="table-responsive">
+      <table>
+        <thead><tr><th>Type</th><th>Month</th><th>Credit Date</th><th>Credits</th><th>Source</th><th>Actions</th></tr></thead>
+        <tbody>
+          {% for c in credits %}
+          <tr>
+            <td><strong>{{ c.leave_type }}</strong></td>
+            <td>{{ c.month }}/{{ c.year }}</td>
+            <td>{{ c.credit_date|fmt_date }}</td>
+            <td><strong>+{{ c.credits|floatformat:"-2" }}</strong></td>
+            <td>{{ c.source }}</td>
+            <td style="display:flex;gap:4px;">
+              <a href="{% url 'leave_credit_edit' c.pk %}" class="btn btn-outline btn-sm">Edit</a>
+              <form method="post" action="{% url 'leave_credit_delete' c.pk %}" style="margin:0;" onsubmit="return confirm('Delete this leave credit entry?');">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+              </form>
+            </td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="6">No leave credits recorded for {{ selected_year }}.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header"><h2 class="card-title">Leave Transactions ({{ selected_year }})</h2></div>
+    <div class="table-responsive">
+      <table>
+        <thead><tr><th>Type</th><th>From</th><th>To</th><th>Days</th><th>Status</th><th>Actions</th></tr></thead>
+        <tbody>
+          {% for a in applications %}
+          <tr>
+            <td><strong>{{ a.leave_type }}</strong></td>
+            <td>{{ a.from_date|fmt_date }}</td>
+            <td>{{ a.to_date|fmt_date }}</td>
+            <td>{{ a.number_of_days|floatformat:"-2" }}</td>
+            <td><span class="badge">{{ a.approval_status }}</span></td>
+            <td style="display:flex;gap:4px;">
+              <a href="{% url 'leave_application_edit' a.pk %}" class="btn btn-outline btn-sm">Edit</a>
+              <form method="post" action="{% url 'leave_application_delete' a.pk %}" style="margin:0;" onsubmit="return confirm('Delete this leave transaction?');">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+              </form>
+            </td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="6">No leave transactions recorded for {{ selected_year }}.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+{% if lop_records %}
+<div class="card">
+  <div class="card-header"><h2 class="card-title">LOP History ({{ selected_year }})</h2></div>
+  <div class="table-responsive">
+    <table>
+      <thead><tr><th>Date</th><th>LOP Days</th><th>Source</th><th>Reason</th><th>Remarks</th></tr></thead>
+      <tbody>
+        {% for l in lop_records %}
+        <tr>
+          <td>{{ l.date|fmt_date }}</td>
+          <td><span class="lop-red">{{ l.days|floatformat:"-2" }}</span></td>
+          <td>{{ l.source }}</td>
+          <td>{{ l.reason|default:"—" }}</td>
+          <td>{{ l.remarks|default:"—" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

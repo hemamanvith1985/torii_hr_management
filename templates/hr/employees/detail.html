@@ -1,0 +1,176 @@
+{% extends "hr/base.html" %}
+{% load hr_tags %}
+{% block page_title %}Employee Profile: {{ employee.full_name }}{% endblock %}
+{% block content %}
+
+<div class="card">
+  <div class="card-header">
+    <div style="display:flex;align-items:center;gap:14px;">
+      {% if employee.photo_filename %}
+        <img src="{% url 'employee_photo' employee.pk %}" alt="Photo" style="width:64px;height:64px;object-fit:cover;border-radius:10px;border:1px solid #cbd5e1;">
+      {% else %}
+        <div style="width:64px;height:64px;border-radius:10px;background:var(--accent);color:var(--accent-text);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:20px;">
+          {{ employee.full_name|slice:":1" }}
+        </div>
+      {% endif %}
+      <div>
+        <h2 class="card-title" style="font-size:18px;">{{ employee.full_name }}</h2>
+        <div class="text-muted" style="font-size:13px;">
+          ID: <strong>{{ employee.employee_id }}</strong>
+          {% if employee.faculty_id %} | Faculty ID: {{ employee.faculty_id }}{% endif %}
+          | {{ employee.designation|default:"—" }} ({{ employee.department|default:"—" }})
+        </div>
+      </div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <a href="{% url 'reports_hub' %}?report=individual_leave&employee_id={{ employee.employee_id }}" class="btn btn-outline btn-sm">Leave Report</a>
+      {% if is_hr_admin %}
+        <a href="{% url 'employee_edit' employee.pk %}" class="btn btn-primary btn-sm">Edit Profile</a>
+        <form method="post" action="{% url 'employee_archive' employee.pk %}" style="margin:0;">
+          {% csrf_token %}
+          <button type="submit" class="btn {% if employee.is_archived %}btn-success{% else %}btn-warning{% endif %} btn-sm"
+                  data-confirm-title="{% if employee.is_archived %}Unarchive{% else %}Archive{% endif %} Employee"
+                  data-confirm-msg="Are you sure you want to {% if employee.is_archived %}restore{% else %}archive{% endif %} this employee? Historical attendance and leave data will be preserved."
+                  data-confirm-btn="{% if employee.is_archived %}Restore{% else %}Archive{% endif %}"
+                  data-confirm-class="btn-warning">
+            {% if employee.is_archived %}Restore Employee{% else %}Archive Employee{% endif %}
+          </button>
+        </form>
+        <form method="post" action="{% url 'employee_delete' employee.pk %}" style="margin:0;">
+          {% csrf_token %}
+          <button type="submit" class="btn btn-danger btn-sm"
+                  data-confirm-title="Delete Employee"
+                  data-confirm-msg="Move {{ employee.full_name|escapejs }} ({{ employee.employee_id|escapejs }}) to Recycle Bin?"
+                  data-confirm-btn="Move to Recycle Bin"
+                  data-confirm-class="btn-danger">
+            Delete
+          </button>
+        </form>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="kpi-grid" style="margin-bottom:8px;">
+    <div class="kpi-card"><div class="kpi-label">CL Balance ({{ selected_year }})</div><div class="kpi-value">{{ cl_bal.balance|floatformat:"-2" }}</div></div>
+    <div class="kpi-card green"><div class="kpi-label">EL Balance ({{ selected_year }})</div><div class="kpi-value">{{ el_bal.balance|floatformat:"-2" }}</div></div>
+    <div class="kpi-card amber"><div class="kpi-label">Comp Off Balance</div><div class="kpi-value">{{ co_bal.balance|floatformat:"-2" }}</div></div>
+    <div class="kpi-card navy"><div class="kpi-label">Status</div><div class="kpi-value" style="font-size:18px;">{{ employee.employee_status }}</div></div>
+  </div>
+</div>
+
+<div class="grid-2">
+  <div class="card">
+    <div class="card-header"><h2 class="card-title">Personal &amp; Contact Information</h2></div>
+    <table>
+      <tr><th>First / Last Name</th><td>{{ employee.first_name|default:"—" }} {{ employee.last_name|default:"" }}</td></tr>
+      <tr><th>Date of Birth</th><td>{{ employee.date_of_birth|fmt_date }}</td></tr>
+      <tr><th>Gender / Marital</th><td>{{ employee.gender|default:"—" }} / {{ employee.marital_status|default:"—" }}</td></tr>
+      <tr><th>Mobile / Emergency</th><td>{{ employee.mobile_number|default:"—" }} / {{ employee.emergency_contact_number|default:"—" }}</td></tr>
+      <tr><th>Torii Email</th><td>{{ employee.torii_email|default:"—" }}</td></tr>
+      <tr><th>College Email</th><td>{{ employee.college_email|default:"—" }}</td></tr>
+      <tr><th>Personal Email</th><td>{{ employee.personal_email|default:"—" }}</td></tr>
+      <tr><th>Address</th><td>{{ employee.address|default:"—" }}</td></tr>
+    </table>
+  </div>
+
+  <div class="card">
+    <div class="card-header"><h2 class="card-title">Employment &amp; Education</h2></div>
+    <table>
+      <tr><th>Department</th><td>{{ employee.department|default:"—" }}</td></tr>
+      <tr><th>Designation</th><td>{{ employee.designation|default:"—" }}</td></tr>
+      <tr><th>Date of Joining</th><td>{{ employee.date_of_joining|fmt_date }}</td></tr>
+      <tr><th>Employment Type</th><td>{{ employee.employment_type|default:"—" }}</td></tr>
+      <tr><th>Working Location</th><td>{{ employee.working_location|default:"—" }}</td></tr>
+      <tr><th>Reporting Manager</th><td>{{ employee.reporting_manager|default:"—" }}</td></tr>
+      <tr><th>Experience (Prev / Total)</th><td>{{ employee.previous_experience|default:"—" }} / {{ employee.total_experience|default:"—" }}</td></tr>
+      <tr><th>UG Qualification</th><td>{{ employee.ug_qualification|default:"—" }} ({{ employee.ug_university|default:"—" }}, {{ employee.ug_passing_year|default:"—" }})</td></tr>
+      <tr><th>PG Qualification</th><td>{{ employee.pg_qualification|default:"—" }} ({{ employee.pg_university|default:"—" }}, {{ employee.pg_passing_year|default:"—" }})</td></tr>
+      <tr><th>Additional Quals</th><td>{{ employee.additional_qualifications|default:"—" }}</td></tr>
+    </table>
+  </div>
+</div>
+
+{% if is_hr_admin %}
+<div class="card">
+  <div class="card-header"><h2 class="card-title">Restricted HR &amp; Statutory Details (Masked by Default)</h2></div>
+  <table>
+    <tr>
+      <th>PAN Number</th>
+      <td>
+        <span id="panVal" data-masked="{{ employee.pan_number|mask_sensitive:4 }}" data-raw="{{ employee.pan_number }}" data-shown="0">{{ employee.pan_number|mask_sensitive:4 }}</span>
+        {% if employee.pan_number %}<button type="button" class="btn btn-outline btn-sm reveal-btn" data-target="panVal">Reveal</button>{% endif %}
+      </td>
+      <th>Aadhaar Number</th>
+      <td>
+        <span id="aadVal" data-masked="{{ employee.aadhaar_number|mask_sensitive:4 }}" data-raw="{{ employee.aadhaar_number }}" data-shown="0">{{ employee.aadhaar_number|mask_sensitive:4 }}</span>
+        {% if employee.aadhaar_number %}<button type="button" class="btn btn-outline btn-sm reveal-btn" data-target="aadVal">Reveal</button>{% endif %}
+      </td>
+    </tr>
+    <tr>
+      <th>PF / NPS Number</th>
+      <td>
+        <span id="pfVal" data-masked="{{ employee.pf_nps_number|mask_sensitive:4 }}" data-raw="{{ employee.pf_nps_number }}" data-shown="0">{{ employee.pf_nps_number|mask_sensitive:4 }}</span>
+        {% if employee.pf_nps_number %}<button type="button" class="btn btn-outline btn-sm reveal-btn" data-target="pfVal">Reveal</button>{% endif %}
+      </td>
+      <th>Bank Account</th>
+      <td>
+        <span id="bankVal" data-masked="{{ employee.bank_account_details|mask_sensitive:4 }}" data-raw="{{ employee.bank_account_details }}" data-shown="0">{{ employee.bank_account_details|mask_sensitive:4 }}</span>
+        {% if employee.bank_account_details %}<button type="button" class="btn btn-outline btn-sm reveal-btn" data-target="bankVal">Reveal</button>{% endif %}
+      </td>
+    </tr>
+    <tr>
+      <th>Bank / Branch / IFSC</th>
+      <td>{{ employee.bank_name|default:"—" }} / {{ employee.bank_branch|default:"—" }} / {{ employee.ifsc_code|default:"—" }}</td>
+      <th>Salary Note</th>
+      <td>{{ employee.salary_notes|default:"—" }} (<a href="{% url 'salary_details' %}?q={{ employee.employee_id }}">Open Salary Module</a>)</td>
+    </tr>
+  </table>
+</div>
+{% endif %}
+
+<div class="grid-2">
+  <div class="card">
+    <div class="card-header"><h2 class="card-title">Leave History (Recent 30)</h2></div>
+    <div class="table-responsive">
+      <table>
+        <thead><tr><th>Type</th><th>From</th><th>To</th><th>Days</th><th>Status</th><th>Remarks</th></tr></thead>
+        <tbody>
+          {% for l in leave_history %}
+          <tr>
+            <td><strong>{{ l.leave_type }}</strong></td>
+            <td>{{ l.from_date|fmt_date }}</td>
+            <td>{{ l.to_date|fmt_date }}</td>
+            <td>{{ l.number_of_days|floatformat:"-2" }}</td>
+            <td><span class="badge">{{ l.approval_status }}</span></td>
+            <td>{{ l.remarks|default:"—" }}</td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="6">No leave records yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header"><h2 class="card-title">Recent Daily Attendance</h2></div>
+    <div class="table-responsive">
+      <table>
+        <thead><tr><th>Date</th><th>Status</th><th>Mode</th><th>Remarks</th></tr></thead>
+        <tbody>
+          {% for a in attendance_history %}
+          <tr>
+            <td>{{ a.date|fmt_date }}</td>
+            <td>{{ a.attendance_status }}</td>
+            <td>{{ a.day_mode }}</td>
+            <td>{{ a.remarks|default:"—" }}</td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="4">No daily attendance recorded yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

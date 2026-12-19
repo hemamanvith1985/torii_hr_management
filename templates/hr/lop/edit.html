@@ -1,0 +1,24 @@
+{% extends "hr/base.html" %}
+{% load hr_tags %}
+{% block page_title %}Edit LOP Entry{% endblock %}
+{% block content %}
+<div class="card" style="max-width:620px;">
+  <div class="card-header">
+    <h2 class="card-title">Edit LOP &mdash; {{ record.employee.full_name }} ({{ record.employee.employee_id }})</h2>
+  </div>
+  <form method="post">
+    {% csrf_token %}
+    <div class="form-grid">
+      <div class="form-group"><label>Employee</label>{{ form.employee }}</div>
+      <div class="form-group"><label>Date</label>{{ form.date }}{{ form.date.errors }}</div>
+      <div class="form-group"><label>LOP Days</label>{{ form.days }}{{ form.days.errors }}</div>
+      <div class="form-group"><label>Reason</label>{{ form.reason }}</div>
+      <div class="form-group" style="grid-column:1 / -1;"><label>Remarks</label>{{ form.remarks }}</div>
+    </div>
+    <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;">
+      <button type="submit" class="btn btn-primary">Save Changes</button>
+      <a href="{% url 'lop_management' %}?year={{ record.year }}" class="btn btn-outline">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

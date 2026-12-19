@@ -1,0 +1,291 @@
+{% extends "hr/base.html" %}
+{% load hr_tags %}
+{% block page_title %}Monthly HR Statement — {{ month_name_upper }} {{ selected_year }}{% endblock %}
+{% block content %}
+
+<div class="card no-print">
+  <div class="card-header">
+    <h2 class="card-title">Monthly HR Statement Controls</h2>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <a href="{% url 'monthly_report' %}?year={{ selected_year }}&month={{ selected_month }}" class="btn btn-outline btn-sm">&larr; Standard Monthly Report</a>
+      <a href="{% url 'module_excel_template' 'monthly_reports' %}" class="btn btn-outline btn-sm">Download Excel Template</a>
+      <a href="?year={{ selected_year }}&month={{ selected_month }}&export=excel" class="btn btn-primary btn-sm">Download Excel</a>
+      <a href="?year={{ selected_year }}&month={{ selected_month }}&export=pdf" class="btn btn-navy btn-sm">Download PDF</a>
+      <button type="button" class="btn btn-outline btn-sm" onclick="window.print()">Print Report</button>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <form method="get" class="filter-bar" style="margin-bottom:0;">
+      <div class="field" style="max-width:170px;">
+        <label>Select Month</label>
+        <select name="month">
+          {% for m_num, m_name in months %}
+            <option value="{{ m_num }}" {% if selected_month == m_num %}selected{% endif %}>{{ m_name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field" style="max-width:120px;">
+        <label>Select Year</label>
+        <select name="year">
+          {% for y in years %}
+            <option value="{{ y }}" {% if selected_year == y %}selected{% endif %}>{{ y }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <button type="submit" class="btn btn-navy btn-sm">Load Statement</button>
+      {% if is_hr_admin %}
+        <a href="?year={{ selected_year }}&month={{ selected_month }}&edit=1" class="btn btn-outline btn-sm">Edit Report</a>
+      {% endif %}
+    </form>
+
+    {% if is_hr_admin %}
+    <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;justify-content:flex-end;">
+      <form method="post" style="margin:0;">
+        {% csrf_token %}
+        <input type="hidden" name="year" value="{{ selected_year }}">
+        <input type="hidden" name="month" value="{{ selected_month }}">
+        <input type="hidden" name="action" value="generate">
+        <button type="submit" class="btn btn-success btn-sm">
+          <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+          <span>Generate Report from HR Records</span>
+        </button>
+      </form>
+      {% if saved_stmt %}
+        <form method="post" action="{% url 'monthly_hr_statement_delete' saved_stmt.pk %}" style="margin:0;">
+          {% csrf_token %}
+          <button type="submit" class="btn btn-danger btn-sm"
+                  data-confirm-title="Delete Saved Monthly HR Statement"
+                  data-confirm-msg="Move the saved Monthly HR Statement for {{ month_name_upper }} {{ selected_year }} to Recycle Bin?"
+                  data-confirm-btn="Move to Recycle Bin"
+                  data-confirm-class="btn-danger">
+            <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+            <span>Delete Saved Statement</span>
+          </button>
+        </form>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+
+  {% if is_hr_admin %}
+  <form method="post" enctype="multipart/form-data" style="margin-top:14px;padding-top:12px;border-top:1px solid #DCE2D9;">
+    {% csrf_token %}
+    <input type="hidden" name="year" value="{{ selected_year }}">
+    <input type="hidden" name="month" value="{{ selected_month }}">
+    <input type="hidden" name="action" value="upload_excel">
+    <div class="dropzone dropzone-compact" id="excelDropzone">
+      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+        <div>
+          <strong>Upload Monthly Excel Statement (.xlsx / .xls)</strong>
+          <div style="font-size:12px;color:#5C5C69;">Drag &amp; drop or choose your Monthly Statement Excel file to preview, validate discrepancies, edit, and save.</div>
+          <div id="selectedFileName" style="font-size:12px;font-weight:600;color:var(--link-color);"></div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <input type="file" name="statement_file" id="excelFileInput" accept=".xlsx,.xls" required style="max-width:250px;">
+          <button type="submit" class="btn btn-primary btn-sm">Upload Excel</button>
+        </div>
+      </div>
+    </div>
+  </form>
+  {% endif %}
+</div>
+
+{% if upload_warnings %}
+<div class="alert alert-warning no-print">
+  <strong>Upload Validation Warnings:</strong>
+  <ul style="margin:4px 0 0 18px;">
+    {% for w in upload_warnings %}<li>{{ w }}</li>{% endfor %}
+  </ul>
+</div>
+{% endif %}
+
+<form method="post" id="statementSaveForm">
+  {% csrf_token %}
+  <input type="hidden" name="action" value="save_statement">
+  <input type="hidden" name="year" value="{{ selected_year }}">
+  <input type="hidden" name="month" value="{{ selected_month }}">
+  <input type="hidden" name="source_label" value="{{ source_label }}">
+  <input type="hidden" name="row_count" value="{{ display_rows|length }}">
+
+  <div class="card statement-card">
+    <div class="no-print" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+      <div>
+        <span class="badge badge-blue">Status: {{ source_label }}</span>
+        {% if saved_stmt %}
+          <span class="badge {% if saved_stmt.is_finalized %}badge-green{% else %}badge-amber{% endif %}">
+            {% if saved_stmt.is_finalized %}Finalized{% else %}Saved Draft{% endif %}
+          </span>
+        {% endif %}
+      </div>
+      {% if is_hr_admin %}
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          {% if not edit_mode %}
+            <a href="?year={{ selected_year }}&month={{ selected_month }}&edit=1" class="btn btn-outline btn-sm">Edit Report</a>
+          {% endif %}
+          <label style="font-size:12px;display:flex;align-items:center;gap:4px;">
+            <input type="checkbox" name="is_finalized" value="1" {% if saved_stmt and saved_stmt.is_finalized %}checked{% endif %}> Mark Finalized
+          </label>
+          {% if needs_overwrite_confirm %}
+            <label style="font-size:12px;display:flex;align-items:center;gap:4px;color:#B91C1C;font-weight:600;">
+              <input type="checkbox" name="confirm_overwrite" value="1"> Confirm Overwrite Saved Month
+            </label>
+          {% endif %}
+          <button type="submit" class="btn btn-primary btn-sm">Save Report</button>
+        </div>
+      {% endif %}
+    </div>
+
+    <!-- EXACT REFERENCE FORMAT STATEMENT -->
+    <div class="statement-sheet">
+      <div class="statement-campus-heading">
+        {% if edit_mode and is_hr_admin %}
+          <input type="text" name="campus_heading" value="{{ campus_heading }}" style="text-align:center;font-weight:700;max-width:560px;">
+        {% else %}
+          <input type="hidden" name="campus_heading" value="{{ campus_heading }}">
+          {{ campus_heading }}
+        {% endif %}
+      </div>
+      <div class="statement-month-heading">
+        ATTENDANCE FOR THE MONTH OF {{ month_name_upper }} {{ selected_year }}
+      </div>
+
+      <div class="table-responsive" style="border:1.5px solid #030302;border-radius:0;">
+        <table class="statement-table">
+          <thead>
+            <tr>
+              <th rowspan="2" class="st-center" style="width:60px;">SL.NO</th>
+              <th rowspan="2" class="st-center" style="width:100px;">EMP ID</th>
+              <th rowspan="2" style="min-width:210px;">NAME OF THE STAFF</th>
+              <th colspan="3" class="st-center">CASUAL LEAVES</th>
+              <th rowspan="2" class="st-center" style="width:95px;">LOP DAYS</th>
+              <th rowspan="2" style="min-width:190px;">REMARKS</th>
+              {% if edit_mode %}
+                <th rowspan="2" class="no-print" style="min-width:150px;">DISCREPANCY CHECK</th>
+              {% endif %}
+            </tr>
+            <tr>
+              <th class="st-center" style="width:85px;">CREDIT</th>
+              <th class="st-center" style="width:85px;">UTILISED</th>
+              <th class="st-center" style="width:85px;">BALANCE</th>
+            </tr>
+            <tr class="statement-dept-row">
+              <th colspan="{% if edit_mode %}9{% else %}8{% endif %}" class="st-center">
+                {% if edit_mode and is_hr_admin %}
+                  <input type="text" name="department_heading" value="{{ dept_heading }}" style="text-align:center;font-weight:700;max-width:220px;padding:3px 6px;">
+                {% else %}
+                  <input type="hidden" name="department_heading" value="{{ dept_heading }}">
+                  {{ dept_heading }}
+                {% endif %}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for r in display_rows %}
+            <tr>
+              <td class="st-center">
+                {% if edit_mode and is_hr_admin %}
+                  <input type="number" name="sl_no_{{ forloop.counter0 }}" value="{{ r.sl_no }}" style="width:52px;text-align:center;padding:4px;">
+                {% else %}
+                  <input type="hidden" name="sl_no_{{ forloop.counter0 }}" value="{{ r.sl_no }}">
+                  {{ r.sl_no }}
+                {% endif %}
+                <input type="hidden" name="employee_pk_{{ forloop.counter0 }}" value="{{ r.employee_pk|default:'' }}">
+                <input type="hidden" name="discrepancy_note_{{ forloop.counter0 }}" value="{{ r.discrepancy_note|default:'' }}">
+              </td>
+              <td class="st-center">
+                {% if edit_mode and is_hr_admin %}
+                  <input type="text" name="emp_id_{{ forloop.counter0 }}" value="{{ r.emp_id }}" style="width:86px;text-align:center;padding:4px;">
+                {% else %}
+                  <input type="hidden" name="emp_id_{{ forloop.counter0 }}" value="{{ r.emp_id }}">
+                  {{ r.emp_id|default:"—" }}
+                {% endif %}
+              </td>
+              <td>
+                {% if edit_mode and is_hr_admin %}
+                  <input type="text" name="staff_name_{{ forloop.counter0 }}" value="{{ r.staff_name }}" style="padding:4px;">
+                {% else %}
+                  <input type="hidden" name="staff_name_{{ forloop.counter0 }}" value="{{ r.staff_name }}">
+                  <strong>{{ r.staff_name }}</strong>
+                {% endif %}
+              </td>
+              <td class="st-center">
+                {% if edit_mode and is_hr_admin %}
+                  <input type="number" step="0.5" name="cl_credit_{{ forloop.counter0 }}" class="st-calc-cred" data-idx="{{ forloop.counter0 }}" value="{{ r.cl_credit|floatformat:'-2' }}" style="width:70px;text-align:center;padding:4px;">
+                {% else %}
+                  <input type="hidden" name="cl_credit_{{ forloop.counter0 }}" value="{{ r.cl_credit }}">
+                  {{ r.cl_credit|floatformat:"-2" }}
+                {% endif %}
+              </td>
+              <td class="st-center">
+                {% if edit_mode and is_hr_admin %}
+                  <input type="number" step="0.5" name="cl_utilised_{{ forloop.counter0 }}" class="st-calc-util" data-idx="{{ forloop.counter0 }}" value="{{ r.cl_utilised|floatformat:'-2' }}" style="width:70px;text-align:center;padding:4px;">
+                {% else %}
+                  <input type="hidden" name="cl_utilised_{{ forloop.counter0 }}" value="{{ r.cl_utilised }}">
+                  {{ r.cl_utilised|floatformat:"-2" }}
+                {% endif %}
+              </td>
+              <td class="st-center">
+                {% if edit_mode and is_hr_admin %}
+                  <input type="number" step="0.5" name="cl_balance_{{ forloop.counter0 }}" id="st_bal_{{ forloop.counter0 }}" value="{{ r.cl_balance|floatformat:'-2' }}" style="width:70px;text-align:center;padding:4px;font-weight:700;">
+                {% else %}
+                  <input type="hidden" name="cl_balance_{{ forloop.counter0 }}" value="{{ r.cl_balance }}">
+                  <strong>{{ r.cl_balance|floatformat:"-2" }}</strong>
+                {% endif %}
+              </td>
+              <td class="st-center {% if r.lop_days|floatformat:'-2' != '0' and r.lop_days|floatformat:'-2' != '0.00' %}lop-red{% endif %}">
+                {% if edit_mode and is_hr_admin %}
+                  <input type="number" step="0.5" name="lop_days_{{ forloop.counter0 }}" value="{{ r.lop_days|floatformat:'-2' }}" class="{% if r.lop_days > 0 %}lop-red{% endif %}" style="width:70px;text-align:center;padding:4px;">
+                {% else %}
+                  <input type="hidden" name="lop_days_{{ forloop.counter0 }}" value="{{ r.lop_days }}">
+                  {{ r.lop_days|floatformat:"-2" }}
+                {% endif %}
+              </td>
+              <td>
+                {% if edit_mode and is_hr_admin %}
+                  <input type="text" name="remarks_{{ forloop.counter0 }}" value="{{ r.remarks|default:'' }}" style="padding:4px;">
+                {% else %}
+                  <input type="hidden" name="remarks_{{ forloop.counter0 }}" value="{{ r.remarks|default:'' }}">
+                  {{ r.remarks|default:"" }}
+                {% endif %}
+              </td>
+              {% if edit_mode %}
+                <td class="no-print" style="font-size:11.5px;">
+                  {% if r.discrepancy_note %}
+                    <span class="badge badge-amber">{{ r.discrepancy_note }}</span>
+                  {% else %}
+                    <span class="badge badge-green">Matched</span>
+                  {% endif %}
+                </td>
+              {% endif %}
+            </tr>
+            {% empty %}
+            <tr><td colspan="9" class="st-center">No staff rows for this month yet. Generate from HR records or upload an Excel statement.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <div style="margin-top:26px;text-align:right;font-weight:700;padding-right:36px;">Signature</div>
+    </div>
+  </div>
+</form>
+
+{% include "hr/includes/module_recycle_bin.html" with module_key="monthly_hr_statement" module_title="Monthly HR Statements" %}
+
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  document.querySelectorAll(".st-calc-cred, .st-calc-util").forEach(function (inp) {
+    inp.addEventListener("input", function () {
+      const idx = inp.getAttribute("data-idx");
+      const credEl = document.querySelector("input[name='cl_credit_" + idx + "']");
+      const utilEl = document.querySelector("input[name='cl_utilised_" + idx + "']");
+      const balEl = document.getElementById("st_bal_" + idx);
+      if (!credEl || !utilEl || !balEl) return;
+      const val = (parseFloat(credEl.value || 0) - parseFloat(utilEl.value || 0));
+      balEl.value = Math.round(val * 100) / 100;
+    });
+  });
+});
+</script>
+{% endblock %}

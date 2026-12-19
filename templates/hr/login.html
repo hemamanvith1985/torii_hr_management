@@ -1,0 +1,64 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Login - Torii HR Management System</title>
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("torii_hrms_theme") || "light";
+        document.documentElement.setAttribute("data-theme", t === "dark" ? "dark" : "light");
+      } catch (e) {
+        document.documentElement.setAttribute("data-theme", "light");
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="{% static 'css/style.css' %}">
+</head>
+<body class="auth-body">
+  <div class="auth-theme-wrap">
+    <div class="theme-select-wrap" title="Select Theme Mode">
+      <select id="themeSelect" class="theme-select" aria-label="Select Theme Mode">
+        <option value="light">Light Mode &#9728;</option>
+        <option value="dark">Dark Mode &#9790;</option>
+      </select>
+    </div>
+  </div>
+  <div class="auth-card">
+    <div class="auth-logo">
+      <img src="{% static 'img/torii_logo.png' %}" alt="TORII Logo">
+      <div class="auth-brand-subtitle">HR Management System</div>
+    </div>
+
+    {% if messages %}
+      {% for msg in messages %}
+        <div class="alert alert-{{ msg.tags|default:'info' }}">{{ msg }}</div>
+      {% endfor %}
+    {% endif %}
+
+    <form method="post">
+      {% csrf_token %}
+      <div class="form-group" style="margin-bottom:12px;">
+        <label for="{{ form.email.id_for_label }}">Email Address</label>
+        {{ form.email }}
+        {% if form.email.errors %}<div style="color:#dc2626;font-size:12px;">{{ form.email.errors|join:", " }}</div>{% endif %}
+      </div>
+      <div class="form-group" style="margin-bottom:16px;">
+        <label for="{{ form.password.id_for_label }}">Password</label>
+        <div class="pw-wrap">
+          {{ form.password }}
+          <button type="button" class="pw-toggle" data-target="{{ form.password.id_for_label }}">Show</button>
+        </div>
+        {% if form.password.errors %}<div style="color:#dc2626;font-size:12px;">{{ form.password.errors|join:", " }}</div>{% endif %}
+      </div>
+      <button type="submit" class="btn btn-primary" style="width:100%;">Sign In</button>
+    </form>
+    <p class="auth-note" style="margin:14px 0 0;font-size:12px;text-align:center;">
+      Restricted to localhost (127.0.0.1). No external cloud connection.
+    </p>
+  </div>
+  <script src="{% static 'js/app.js' %}"></script>
+</body>
+</html>

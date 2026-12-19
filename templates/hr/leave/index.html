@@ -1,0 +1,376 @@
+{% extends "hr/base.html" %}
+{% load hr_tags %}
+{% block page_title %}Leave Management ({{ selected_year }}){% endblock %}
+{% block content %}
+{% include "hr/includes/module_excel_tools.html" with module_key="leave" %}
+
+<!-- Top Action & Auto CL Policy Strip -->
+<div class="card">
+  <div class="card-header" style="margin-bottom:0;">
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+      <span class="badge {% if sys_settings.cl_auto_credit_enabled %}badge-green{% else %}badge-amber{% endif %}">
+        {% if sys_settings.cl_auto_credit_enabled %}
+          Auto CL Active: 1 CL/month (&lt; 1 Yr) &bull; 12 CL/year (1+ Yr)
+        {% else %}
+          Auto CL Policy: Needs Confirmation
+        {% endif %}
+      </span>
+      {% if is_hr_admin %}
+        {% if sys_settings.cl_auto_credit_enabled %}
+          <form method="post" style="margin:0;">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="sync_cl_now">
+            <button type="submit" class="btn btn-outline btn-sm">Sync CL Credits</button>
+          </form>
+        {% else %}
+          <form method="post" style="margin:0;display:inline-flex;gap:6px;align-items:center;">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="confirm_activate_cl_policy">
+            <input type="hidden" name="cl_first_month_rule" value="{{ sys_settings.cl_first_month_rule }}">
+            <input type="hidden" name="cl_unused_rule" value="{% if cl_policy and not cl_policy.allow_carry_forward %}lapse{% else %}carry_forward{% endif %}">
+            <input type="hidden" name="cl_max_carry_forward" value="{{ cl_policy.max_carry_forward|default:'0.00' }}">
+            <input type="hidden" name="cl_auto_effective_from" value="{{ today_date|date:'Y-m-d' }}">
+            <button type="submit" class="btn btn-outline btn-sm">Enable Auto CL Policy</button>
+          </form>
+        {% endif %}
+        <a href="{% url 'leave_configuration' %}" class="btn btn-outline btn-sm">Policy Settings</a>
+      {% endif %}
+    </div>
+
+    {% if is_hr_admin %}
+      <button type="button" class="btn btn-primary" id="openAddLeaveModalBtn">
+        <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+        <span>Add Leave</span>
+      </button>
+    {% endif %}
+  </div>
+</div>
+
+<!-- Employee & Month Search Filters -->
+<form method="get" class="filter-bar">
+  <div class="field" style="max-width:110px;">
+    <label>Year</label>
+    <input type="number" name="year" value="{{ selected_year }}" min="2020" max="2035">
+  </div>
+  <div class="field" style="max-width:165px;">
+    <label>Month (History)</label>
+    <select name="month">
+      <option value="">All Months</option>
+      {% for m_num, m_name in months_choices %}
+        <option value="{{ m_num }}" {% if selected_month == m_num %}selected{% endif %}>{{ m_name }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="field">
+    <label>Search Employee</label>
+    <input type="text" name="employee" value="{{ emp_filter }}" placeholder="Employee name or ID...">
+  </div>
+  <div class="field" style="max-width:160px;">
+    <label>Leave Type</label>
+    <select name="leave_type">
+      <option value="">All Types</option>
+      {% for code, lbl in record_leave_choices %}
+        <option value="{{ code }}" {% if type_filter == code %}selected{% endif %}>{{ lbl }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <button type="submit" class="btn btn-navy btn-sm">Filter</button>
+  <a href="{% url 'leave_management' %}?year={{ selected_year }}" class="btn btn-outline btn-sm">Reset</a>
+</form>
+
+<!-- 1. EMPLOYEE LEAVE SUMMARY -->
+<div class="card">
+  <div class="card-header">
+    <h2 class="card-title">Employee Leave Summary ({{ selected_year }})</h2>
+  </div>
+  <div class="table-responsive">
+    <table>
+      <thead>
+        <tr>
+          <th>Employee Name</th>
+          <th>Date of Joining</th>
+          <th>CL Credited</th>
+          <th>CL Utilised</th>
+          <th>CL Balance</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in balance_rows %}
+        <tr>
+          <td>
+            <a href="{% url 'employee_detail' row.employee.pk %}"><strong>{{ row.employee.full_name }}</strong></a>
+            <div class="text-muted" style="font-size:11.5px;">ID: {{ row.employee.employee_id }}</div>
+          </td>
+          <td style="white-space:nowrap;">{{ row.employee.date_of_joining|fmt_date }}</td>
+          <td><strong>{{ row.cl_total_credited|floatformat:"-2" }}</strong></td>
+          <td>{{ row.cl.utilised|floatformat:"-2" }}</td>
+          <td>
+            {% if row.cl.balance > 0 %}
+              <span class="badge badge-green">{{ row.cl.balance|floatformat:"-2" }} Available</span>
+            {% else %}
+              <span class="badge badge-red">{{ row.cl.balance|floatformat:"-2" }} Insufficient</span>
+            {% endif %}
+          </td>
+          <td style="white-space:nowrap;">
+            <div class="action-group">
+              {% if is_hr_admin %}
+                <a href="{% url 'leave_employee_manage' row.employee.pk %}?year={{ selected_year }}" class="btn btn-outline btn-sm">
+                  <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+                  <span>Edit</span>
+                </a>
+                <a href="{% url 'leave_employee_manage' row.employee.pk %}?year={{ selected_year }}" class="btn btn-navy btn-sm">
+                  <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                  <span>View History</span>
+                </a>
+              {% else %}
+                <a href="{% url 'reports_hub' %}?report=individual_leave&employee_id={{ row.employee.employee_id|urlencode }}&year={{ selected_year }}" class="btn btn-outline btn-sm">
+                  <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                  <span>View History</span>
+                </a>
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="6">No employees match the selected filters.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- 5. DATE-WISE LEAVE HISTORY -->
+<div class="card">
+  <div class="card-header">
+    <h2 class="card-title">Date-wise Leave History ({{ selected_year }})</h2>
+    <a href="{% url 'monthly_hr_statement' %}?year={{ selected_year }}" class="btn btn-outline btn-sm">Monthly HR Statement</a>
+  </div>
+  <div class="table-responsive">
+    <table>
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Employee Name</th>
+          <th>Leave Type</th>
+          <th>Number of Days</th>
+          <th>Remarks</th>
+          {% if is_hr_admin %}<th>Actions</th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for a in applications %}
+        <tr>
+          <td style="white-space:nowrap;">
+            {{ a.from_date|fmt_date }}{% if a.to_date != a.from_date %} &rarr; {{ a.to_date|fmt_date }}{% endif %}
+          </td>
+          <td>
+            <strong>{{ a.employee.full_name }}</strong>
+            <span class="text-muted" style="font-size:11.5px;">({{ a.employee.employee_id }})</span>
+          </td>
+          <td>
+            {% if a.leave_type == "CL" %}
+              <span class="badge badge-green">Casual Leave (CL)</span>
+            {% elif a.leave_type == "SCL" %}
+              <span class="badge badge-blue">SCL</span>
+            {% elif a.leave_type == "OD" %}
+              <span class="badge">On Duty (OD)</span>
+            {% else %}
+              <span class="badge">{{ a.leave_type }}</span>
+            {% endif %}
+          </td>
+          <td><strong>{{ a.number_of_days|floatformat:"-2" }}</strong></td>
+          <td>{{ a.remarks|default:a.reason|default:"—" }}</td>
+          {% if is_hr_admin %}
+          <td style="white-space:nowrap;">
+            <div class="action-group">
+              <a href="{% url 'leave_application_edit' a.pk %}" class="btn btn-outline btn-sm">
+                <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+                <span>Edit</span>
+              </a>
+              <form method="post" action="{% url 'leave_application_delete' a.pk %}" style="margin:0;">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-danger btn-sm"
+                        data-confirm-title="Delete Leave Entry"
+                        data-confirm-msg="Delete {{ a.number_of_days|floatformat:'-2' }}d {{ a.leave_type|escapejs }} on {{ a.from_date|fmt_date }} for {{ a.employee.full_name|escapejs }}? Balances and Monthly HR Statement will update automatically."
+                        data-confirm-btn="Delete"
+                        data-confirm-class="btn-danger">
+                  <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+                  <span>Delete</span>
+                </button>
+              </form>
+            </div>
+          </td>
+          {% endif %}
+        </tr>
+        {% empty %}
+        <tr><td colspan="{% if is_hr_admin %}6{% else %}5{% endif %}">No leave entries recorded for the selected filters.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% include "hr/includes/module_recycle_bin.html" with module_key="leave" module_title="Leave Records" %}
+
+<!-- 2. RECORD LEAVE POPUP MODAL -->
+{% if is_hr_admin %}
+<div id="addLeaveModal" class="torii-modal-backdrop {% if not shortfall_warning and not preselect_emp %}hidden{% endif %}" role="dialog" aria-modal="true" aria-labelledby="addLeaveModalTitle">
+  <div class="torii-modal" style="max-width:560px;">
+    <div class="torii-modal-header">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <h3 id="addLeaveModalTitle" class="torii-modal-title">Record Leave</h3>
+        <span id="liveClBalanceBadge" class="badge hidden">CL Balance: —</span>
+      </div>
+      <button type="button" class="torii-modal-close" id="closeAddLeaveModalBtn" aria-label="Close">&times;</button>
+    </div>
+
+    {% if shortfall_warning %}
+      <div class="alert alert-danger">
+        <strong>Insufficient Balance Warning:</strong>
+        {{ shortfall_warning.employee.full_name }} has <strong>{{ shortfall_warning.balance|floatformat:"-2" }}</strong>
+        {{ shortfall_warning.leave_type }} day(s) available, but <strong>{{ shortfall_warning.requested|floatformat:"-2" }}</strong> day(s) were requested.
+        Use <a href="{% url 'lop_management' %}">LOP Management</a> for Loss of Pay or confirm override below.
+      </div>
+    {% endif %}
+
+    <div id="liveClInsufficientWarn" class="alert alert-danger hidden">
+      <strong>Insufficient CL Balance:</strong>
+      <span id="liveClWarnText"></span>
+    </div>
+
+    <form method="post" id="simpleRecordLeaveForm">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="apply_leave">
+      <div class="form-grid">
+        <div class="form-group" style="grid-column:1 / -1;">
+          <label for="id_employee">Employee Name</label>
+          {{ app_form.employee }}
+        </div>
+        <div class="form-group">
+          <label for="id_leave_date">Leave Date</label>
+          <input type="date" id="id_leave_date" name="leave_date" value="{{ today_date|date:'Y-m-d' }}" required>
+        </div>
+        <div class="form-group">
+          <label for="id_leave_type">Leave Type</label>
+          <select name="leave_type" id="id_leave_type" required>
+            {% for code, lbl in record_leave_choices %}
+              <option value="{{ code }}" {% if app_form.leave_type.value == code %}selected{% endif %}>{{ lbl }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-group" style="grid-column:1 / -1;">
+          <label for="id_day_unit">Full Day or Half Day</label>
+          <select name="day_unit" id="id_day_unit" required>
+            <option value="Full Day" {% if app_form.day_unit.value != 'Half Day' %}selected{% endif %}>Full Day (1 Day)</option>
+            <option value="Half Day" {% if app_form.day_unit.value == 'Half Day' %}selected{% endif %}>Half Day (0.5 Day)</option>
+          </select>
+        </div>
+        <div class="form-group" style="grid-column:1 / -1;">
+          <label for="id_remarks">Remarks</label>
+          <textarea id="id_remarks" name="remarks" rows="2" placeholder="Optional remarks">{{ app_form.remarks.value|default:'' }}</textarea>
+        </div>
+      </div>
+
+      {% if shortfall_warning %}
+      <div class="confirm-panel" style="margin-top:10px;padding:10px;border-radius:8px;font-size:12.5px;">
+        <label style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
+          {{ app_form.hr_confirmed_lop }} <span>Convert excess days to LOP automatically</span>
+        </label>
+        <label style="display:flex;align-items:center;gap:8px;">
+          {{ app_form.allow_negative_override }} <span>Allow negative CL balance (HR Override)</span>
+        </label>
+      </div>
+      {% endif %}
+
+      <div class="torii-modal-footer">
+        <button type="button" class="btn btn-outline" id="cancelAddLeaveModalBtn">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{{ employee_balances_map|json_script:"employeeLeaveBalancesJson" }}
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  const modal = document.getElementById("addLeaveModal");
+  const openBtn = document.getElementById("openAddLeaveModalBtn");
+  const closeBtn = document.getElementById("closeAddLeaveModalBtn");
+  const cancelBtn = document.getElementById("cancelAddLeaveModalBtn");
+
+  function openModal() {
+    if (!modal) return;
+    modal.classList.remove("hidden");
+    updateClIndicator();
+  }
+  function closeModal() {
+    if (!modal) return;
+    modal.classList.add("hidden");
+  }
+
+  if (openBtn) openBtn.addEventListener("click", openModal);
+  if (closeBtn) closeBtn.addEventListener("click", closeModal);
+  if (cancelBtn) cancelBtn.addEventListener("click", closeModal);
+  if (modal) {
+    modal.addEventListener("click", function (e) {
+      if (e.target === modal) closeModal();
+    });
+  }
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") closeModal();
+  });
+
+  let balMap = {};
+  const balEl = document.getElementById("employeeLeaveBalancesJson");
+  if (balEl) {
+    try { balMap = JSON.parse(balEl.textContent || "{}"); } catch (e) { balMap = {}; }
+  }
+
+  const empSel = document.getElementById("id_employee");
+  const typeSel = document.getElementById("id_leave_type");
+  const unitSel = document.getElementById("id_day_unit");
+  const badge = document.getElementById("liveClBalanceBadge");
+  const warnBox = document.getElementById("liveClInsufficientWarn");
+  const warnText = document.getElementById("liveClWarnText");
+
+  function updateClIndicator() {
+    if (!empSel || !typeSel || !badge) return;
+    const empId = empSel.value;
+    const ltype = typeSel.value;
+    if (!empId || !balMap[empId]) {
+      badge.classList.add("hidden");
+      if (warnBox) warnBox.classList.add("hidden");
+      return;
+    }
+    const clBal = parseFloat(balMap[empId]["CL"] || "0");
+    const reqDays = (unitSel && unitSel.value === "Half Day") ? 0.5 : 1.0;
+
+    badge.classList.remove("hidden", "badge-green", "badge-red");
+    if (ltype === "CL") {
+      badge.textContent = "CL Available: " + clBal + " day(s)";
+      if (clBal >= reqDays) {
+        badge.classList.add("badge-green");
+        if (warnBox) warnBox.classList.add("hidden");
+      } else {
+        badge.classList.add("badge-red");
+        if (warnBox && warnText) {
+          warnText.textContent = "Available CL balance is " + clBal + " day(s), which is insufficient for " + reqDays + " day(s). Please use LOP Management or pick SCL / OD.";
+          warnBox.classList.remove("hidden");
+        }
+      }
+    } else {
+      badge.classList.add("badge-green");
+      badge.textContent = ltype + " (Tracked Separately — CL unchanged)";
+      if (warnBox) warnBox.classList.add("hidden");
+    }
+  }
+
+  if (empSel) empSel.addEventListener("change", updateClIndicator);
+  if (typeSel) typeSel.addEventListener("change", updateClIndicator);
+  if (unitSel) unitSel.addEventListener("change", updateClIndicator);
+  updateClIndicator();
+});
+</script>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,127 @@
+{% extends "hr/base.html" %}
+{% load hr_tags %}
+{% block page_title %}Restricted Salary Details{% endblock %}
+{% block content %}
+{% include "hr/includes/module_excel_tools.html" with module_key="salary" %}
+<div class="alert alert-info">
+  <strong>Restricted Module:</strong> Salary records are accessible only to authorized HR Administrators.
+</div>
+
+<div class="card">
+  <div class="card-header"><h2 class="card-title">Set or Revise Employee Salary</h2></div>
+  <form method="post">
+    {% csrf_token %}
+    <div class="form-grid">
+      <div class="form-group"><label>Employee</label>{{ form.employee }}</div>
+      <div class="form-group"><label>Monthly Salary</label>{{ form.monthly_salary }}{{ form.monthly_salary.errors }}</div>
+      <div class="form-group"><label>Annual CTC</label>{{ form.annual_ctc }}{{ form.annual_ctc.errors }}</div>
+      <div class="form-group"><label>Effective Date</label>{{ form.effective_date }}{{ form.effective_date.errors }}</div>
+      <div class="form-group" style="grid-column:1 / -1;"><label>Remarks</label>{{ form.remarks }}</div>
+    </div>
+    <button type="submit" class="btn btn-primary" style="margin-top:10px;">
+      <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+      <span>Save / Record Revision</span>
+    </button>
+  </form>
+</div>
+
+<div class="card">
+  <div class="card-header"><h2 class="card-title">Employee Compensation &amp; Monthly LOP</h2></div>
+  <form method="get" class="filter-bar">
+    <div class="field" style="max-width:120px;"><label>Year</label><input type="number" name="year" value="{{ selected_year }}"></div>
+    <div class="field" style="max-width:160px;">
+      <label>Month (for LOP)</label>
+      <select name="month">
+        {% for m_num, m_name in months %}<option value="{{ m_num }}" {% if selected_month == m_num %}selected{% endif %}>{{ m_name }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field"><label>Search</label><input type="text" name="q" value="{{ search_query }}" placeholder="Name or ID..."></div>
+    <button type="submit" class="btn btn-navy btn-sm">Filter</button>
+  </form>
+
+  <div class="table-responsive">
+    <table>
+      <thead>
+        <tr>
+          <th>Employee ID</th><th>Employee Name</th><th>Designation</th>
+          <th>Monthly Salary</th><th>Annual CTC</th><th>Effective Date</th><th>Monthly LOP Days</th><th>Remarks</th><th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in salary_rows %}
+        <tr>
+          <td>{{ row.employee.employee_id }}</td>
+          <td>{{ row.employee.full_name }}</td>
+          <td>{{ row.employee.designation|default:"—" }}</td>
+          <td>{% if row.salary %}{{ row.salary.monthly_salary|floatformat:2 }}{% else %}Not set{% endif %}</td>
+          <td>{% if row.salary %}{{ row.salary.annual_ctc|floatformat:2 }}{% else %}Not set{% endif %}</td>
+          <td>{% if row.salary %}{{ row.salary.effective_date|fmt_date }}{% else %}—{% endif %}</td>
+          <td><strong>{{ row.monthly_lop|floatformat:"-2" }}</strong></td>
+          <td>{% if row.salary %}{{ row.salary.remarks|default:"—" }}{% else %}—{% endif %}</td>
+          <td style="white-space:nowrap;">
+            {% if row.salary %}
+              <div class="action-group">
+                <button type="button" class="btn btn-outline btn-sm js-view-record"
+                        data-title="Salary Details — {{ row.employee.full_name }}"
+                        data-fields='[["Employee ID","{{ row.employee.employee_id|escapejs }}"],["Employee Name","{{ row.employee.full_name|escapejs }}"],["Designation","{{ row.employee.designation|default:"—"|escapejs }}"],["Monthly Salary","{{ row.salary.monthly_salary|floatformat:2 }}"],["Annual CTC","{{ row.salary.annual_ctc|floatformat:2 }}"],["Effective Date","{{ row.salary.effective_date|fmt_date|escapejs }}"],["Monthly LOP Days","{{ row.monthly_lop|floatformat:"-2" }}"],["Remarks","{{ row.salary.remarks|default:"—"|escapejs }}"]]'>
+                  <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                  <span>View</span>
+                </button>
+                <a href="{% url 'salary_edit' row.salary.pk %}" class="btn btn-outline btn-sm">
+                  <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+                  <span>Edit</span>
+                </a>
+                <form method="post" action="{% url 'salary_delete' row.salary.pk %}" style="margin:0;">
+                  {% csrf_token %}
+                  <button type="submit" class="btn btn-danger btn-sm"
+                          data-confirm-title="Delete Salary Details"
+                          data-confirm-msg="Move salary record for {{ row.employee.full_name|escapejs }} to Recycle Bin?"
+                          data-confirm-btn="Move to Recycle Bin"
+                          data-confirm-class="btn-danger">
+                    <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+                    <span>Delete</span>
+                  </button>
+                </form>
+              </div>
+            {% else %}
+              <span class="text-muted" style="font-size:12px;">Not set</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="9">No employees found.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header"><h2 class="card-title">Salary Revision History</h2></div>
+  <div class="table-responsive">
+    <table>
+      <thead>
+        <tr><th>Emp ID</th><th>Employee</th><th>Prev Monthly</th><th>New Monthly</th><th>Prev CTC</th><th>New CTC</th><th>Effective Date</th><th>Remarks</th></tr>
+      </thead>
+      <tbody>
+        {% for rev in revisions %}
+        <tr>
+          <td>{{ rev.employee.employee_id }}</td>
+          <td>{{ rev.employee.full_name }}</td>
+          <td>{{ rev.previous_monthly_salary|floatformat:2 }}</td>
+          <td><strong>{{ rev.new_monthly_salary|floatformat:2 }}</strong></td>
+          <td>{{ rev.previous_annual_ctc|floatformat:2 }}</td>
+          <td><strong>{{ rev.new_annual_ctc|floatformat:2 }}</strong></td>
+          <td>{{ rev.effective_date|fmt_date }}</td>
+          <td>{{ rev.remarks|default:"—" }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="8">No salary revisions recorded yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% include "hr/includes/module_recycle_bin.html" with module_key="salary" module_title="Salary Details" %}
+{% endblock %}

@@ -1,0 +1,78 @@
+{% extends "hr/base.html" %}
+{% block page_title %}Monthly Attendance Report — {{ selected_month_name }} {{ selected_year }}{% endblock %}
+{% block content %}
+{% include "hr/includes/module_excel_tools.html" with module_key="monthly_reports" %}
+<div class="card">
+  <div class="card-header">
+    <h2 class="card-title">Monthly Attendance &amp; Leave Report ({{ selected_month_name }} {{ selected_year }})</h2>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <a href="{% url 'monthly_hr_statement' %}?year={{ selected_year }}&month={{ selected_month }}" class="btn btn-primary btn-sm">Open Monthly HR Statement</a>
+      <a href="?year={{ selected_year }}&month={{ selected_month }}&department={{ selected_dept }}&q={{ search_query }}&export=excel" class="btn btn-outline btn-sm">Download Excel</a>
+      <a href="?year={{ selected_year }}&month={{ selected_month }}&department={{ selected_dept }}&q={{ search_query }}&export=pdf" class="btn btn-outline btn-sm">Download PDF</a>
+    </div>
+  </div>
+
+  <form method="get" class="filter-bar">
+    <div class="field" style="max-width:130px;">
+      <label>Year</label>
+      <select name="year">
+        {% for y in years %}<option value="{{ y }}" {% if selected_year == y %}selected{% endif %}>{{ y }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field" style="max-width:170px;">
+      <label>Month</label>
+      <select name="month">
+        {% for m_num, m_name in months %}<option value="{{ m_num }}" {% if selected_month == m_num %}selected{% endif %}>{{ m_name }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label>Department</label>
+      <select name="department">
+        <option value="">All Departments</option>
+        {% for d in departments %}<option value="{{ d }}" {% if selected_dept == d %}selected{% endif %}>{{ d }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field"><label>Search Employee</label><input type="text" name="q" value="{{ search_query }}" placeholder="Name or ID..."></div>
+    <button type="submit" class="btn btn-navy btn-sm">Generate</button>
+  </form>
+
+  <div class="table-responsive">
+    <table>
+      <thead>
+        <tr>
+          <th>Sl. No.</th><th>Employee ID</th><th>Employee Name</th>
+          <th>CL Credited</th><th>CL Utilised</th><th>CL Balance</th>
+          <th>Comp Off Earned</th><th>Comp Off Utilised</th><th>Comp Off Balance</th>
+          <th>EL Credited</th><th>EL Utilised</th><th>EL Balance</th>
+          <th>PL Taken</th><th>RH Taken</th><th>LOP Days</th><th>Total Leave Days</th><th>Remarks</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in rows %}
+        <tr>
+          <td>{{ r.sl_no }}</td>
+          <td>{{ r.employee_id }}</td>
+          <td><a href="{% url 'employee_detail' r.employee.pk %}">{{ r.employee_name }}</a></td>
+          <td>{{ r.cl_credited|floatformat:"-2" }}</td>
+          <td>{{ r.cl_utilised|floatformat:"-2" }}</td>
+          <td><strong>{{ r.cl_balance|floatformat:"-2" }}</strong></td>
+          <td>{{ r.comp_off_earned|floatformat:"-2" }}</td>
+          <td>{{ r.comp_off_utilised|floatformat:"-2" }}</td>
+          <td><strong>{{ r.comp_off_balance|floatformat:"-2" }}</strong></td>
+          <td>{{ r.el_credited|floatformat:"-2" }}</td>
+          <td>{{ r.el_utilised|floatformat:"-2" }}</td>
+          <td><strong>{{ r.el_balance|floatformat:"-2" }}</strong></td>
+          <td>{{ r.pl_taken|floatformat:"-2" }}</td>
+          <td>{{ r.rh_taken|floatformat:"-2" }}</td>
+          <td>{{ r.lop_days|floatformat:"-2" }}</td>
+          <td><strong>{{ r.total_leave_days|floatformat:"-2" }}</strong></td>
+          <td>{{ r.remarks|default:"—" }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="17">No employee records for this period.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,64 @@
+{% extends "hr/base.html" %}
+{% block page_title %}Reports &amp; Downloads{% endblock %}
+{% block content %}
+<div class="card">
+  <div class="card-header">
+    <h2 class="card-title">{{ report_title }} ({{ total_rows }} records)</h2>
+    <div style="display:flex;gap:8px;">
+      <a href="?report={{ selected_report }}&employee_name={{ params.employee_name }}&employee_id={{ params.employee_id }}&department={{ params.department }}&month={{ params.month }}&year={{ params.year }}&from_date={{ params.from_date }}&to_date={{ params.to_date }}&export=excel" class="btn btn-primary btn-sm">Download Excel</a>
+      <a href="?report={{ selected_report }}&employee_name={{ params.employee_name }}&employee_id={{ params.employee_id }}&department={{ params.department }}&month={{ params.month }}&year={{ params.year }}&from_date={{ params.from_date }}&to_date={{ params.to_date }}&export=pdf" class="btn btn-navy btn-sm">Download PDF</a>
+    </div>
+  </div>
+
+  <form method="get" class="filter-bar">
+    <div class="field" style="min-width:230px;">
+      <label>Report Type</label>
+      <select name="report">
+        {% for key, label, admin_only in catalog %}
+          <option value="{{ key }}" {% if selected_report == key %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field"><label>Employee Name</label><input type="text" name="employee_name" value="{{ params.employee_name }}" placeholder="Name..."></div>
+    <div class="field" style="max-width:140px;"><label>Employee ID</label><input type="text" name="employee_id" value="{{ params.employee_id }}" placeholder="ID..."></div>
+    <div class="field">
+      <label>Department</label>
+      <select name="department">
+        <option value="">All Departments</option>
+        {% for d in departments %}<option value="{{ d }}" {% if params.department == d %}selected{% endif %}>{{ d }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field" style="max-width:150px;">
+      <label>Month</label>
+      <select name="month">
+        <option value="">All Months</option>
+        {% for m_num, m_name in months %}<option value="{{ m_num }}" {% if params.month == m_num|stringformat:"s" %}selected{% endif %}>{{ m_name }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field" style="max-width:110px;">
+      <label>Year</label>
+      <select name="year">
+        {% for y in years %}<option value="{{ y }}" {% if params.year == y|stringformat:"s" %}selected{% endif %}>{{ y }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field" style="max-width:155px;"><label>From Date</label><input type="date" name="from_date" value="{{ params.from_date }}"></div>
+    <div class="field" style="max-width:155px;"><label>To Date</label><input type="date" name="to_date" value="{{ params.to_date }}"></div>
+    <button type="submit" class="btn btn-primary btn-sm">Run Report</button>
+  </form>
+
+  <div class="table-responsive">
+    <table>
+      <thead>
+        <tr>{% for h in headers %}<th>{{ h }}</th>{% endfor %}</tr>
+      </thead>
+      <tbody>
+        {% for r in rows %}
+        <tr>{% for cell in r %}<td>{{ cell }}</td>{% endfor %}</tr>
+        {% empty %}
+        <tr><td colspan="{{ headers|length }}">No matching records found for the selected filters.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

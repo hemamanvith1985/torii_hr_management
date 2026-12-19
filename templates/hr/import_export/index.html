@@ -1,0 +1,186 @@
+{% extends "hr/base.html" %}
+{% load hr_tags %}
+{% block page_title %}Import / Export Excel Workbook{% endblock %}
+{% block content %}
+
+<div class="card">
+  <div class="card-header">
+    <h2 class="card-title">Step 1: Upload &amp; Preview Excel Workbook (.xlsx)</h2>
+    <a href="{% url 'reports_hub' %}" class="btn btn-outline btn-sm">Go to Report Exports</a>
+  </div>
+  <p style="color:#64748b;margin-top:0;">
+    Supports multi-sheet HR workbooks (Employee Info, Resigned Employees, Date-Wise Leaves, Comp Off Details, Salary Details, and Jan–Dec Monthly Reports).
+    Leading zeros on Employee IDs are preserved, and nothing is written to the database until you review warnings and confirm.
+  </p>
+  <form method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    <input type="hidden" name="step" value="analyze">
+    <div class="dropzone" id="excelDropzone" style="margin-bottom:12px;">
+      <div style="font-size:14.5px;font-weight:700;margin-bottom:4px;">Drag &amp; Drop your Excel workbook (.xlsx / .xls) here, or select below</div>
+      <input type="file" name="excel_file" id="excelFileInput" accept=".xlsx,.xls" required style="max-width:340px;margin:0 auto;">
+      <div id="selectedFileName" style="margin-top:6px;font-size:12px;font-weight:600;color:var(--link-color);"></div>
+    </div>
+    <div class="filter-bar" style="margin-bottom:0;">
+      <div class="field" style="max-width:140px;">
+        <label>Default Year (if missing)</label>
+        <input type="number" name="default_year" value="{{ default_year }}" min="2020" max="2035">
+      </div>
+      <button type="submit" class="btn btn-primary">Preview &amp; Validate Workbook</button>
+    </div>
+  </form>
+</div>
+
+{% if import_result %}
+<div class="card">
+  <div class="card-header"><h2 class="card-title">Import Completed</h2></div>
+  <div class="kpi-grid">
+    <div class="kpi-card green"><div class="kpi-label">Employees Added</div><div class="kpi-value">{{ import_result.employees_created }}</div></div>
+    <div class="kpi-card"><div class="kpi-label">Employees Updated</div><div class="kpi-value">{{ import_result.employees_updated }}</div></div>
+    <div class="kpi-card"><div class="kpi-label">Resigned Processed</div><div class="kpi-value">{{ import_result.resigned_processed }}</div></div>
+    <div class="kpi-card"><div class="kpi-label">Leaves Imported</div><div class="kpi-value">{{ import_result.leaves_created }}</div></div>
+    <div class="kpi-card"><div class="kpi-label">Comp Off Imported</div><div class="kpi-value">{{ import_result.comp_off_created }}</div></div>
+    <div class="kpi-card red"><div class="kpi-label">LOP Imported</div><div class="kpi-value">{{ import_result.lop_created }}</div></div>
+    <div class="kpi-card amber"><div class="kpi-label">Rows Skipped</div><div class="kpi-value">{{ import_result.skipped }}</div></div>
+  </div>
+  {% if import_result.reconciliation_notes %}
+    <div class="alert alert-warning">
+      <strong>Monthly vs Date-Wise Reconciliation Notes:</strong>
+      <ul style="margin:6px 0 0 18px;">
+        {% for note in import_result.reconciliation_notes %}<li>{{ note }}</li>{% endfor %}
+      </ul>
+    </div>
+  {% endif %}
+  {% if import_result.warnings %}
+    <div class="alert alert-info">
+      <strong>Import Warnings / Notices (first 40):</strong>
+      <ul style="margin:6px 0 0 18px;">
+        {% for w in import_result.warnings|slice:":40" %}<li>{{ w }}</li>{% endfor %}
+      </ul>
+    </div>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if staged_meta %}
+<form method="post">
+  {% csrf_token %}
+  <input type="hidden" name="step" value="commit">
+  <input type="hidden" name="token" value="{{ staged_meta.token }}">
+
+  <div class="card">
+    <div class="card-header">
+      <h2 class="card-title">Step 2: Review Detected Sheets, Column Mappings &amp; Warnings — {{ staged_meta.original_filename }}</h2>
+    </div>
+
+    {% for s in staged_meta.sheets %}
+      <div class="inner-panel">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
+          <div>
+            <strong>Worksheet: {{ s.sheet_name }}</strong>
+            <span class="badge">{{ s.row_count }} data row(s)</span>
+            {% if s.warnings_total %}<span class="badge badge-amber">{{ s.warnings_total }} warning(s)</span>{% endif %}
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <label style="font-size:12px;font-weight:600;">Import As:</label>
+            <select name="sheet_type_{{ forloop.counter0 }}" style="width:280px;">
+              {% for val, lbl in sheet_type_choices %}
+                <option value="{{ val }}" {% if s.detected_type == val %}selected{% endif %}>{{ lbl }}</option>
+              {% endfor %}
+            </select>
+          </div>
+        </div>
+
+        {% if s.warnings %}
+          <div class="alert alert-warning" style="margin-bottom:10px;">
+            <strong>Detected Issues:</strong>
+            <ul style="margin:4px 0 0 18px;font-size:12.5px;">
+              {% for w in s.warnings %}<li>{{ w }}</li>{% endfor %}
+            </ul>
+          </div>
+        {% endif %}
+
+        {% if s.headers %}
+          {% with field_opts=target_field_options|dict_get:s.detected_type %}
+          {% if field_opts %}
+            <div style="margin-bottom:10px;">
+              <div style="font-size:12px;font-weight:700;margin-bottom:6px;color:#334155;">Column Mapping:</div>
+              <div class="form-grid" style="grid-template-columns:repeat(auto-fill, minmax(190px, 1fr));gap:8px;">
+                {% for h in s.headers %}
+                  {% with col_idx=forloop.counter0 %}
+                  {% with current_target=s.mapping|dict_get:col_idx %}
+                  <div class="form-group">
+                    <label style="font-size:11px;">Col {{ forloop.counter }}: {{ h|default:"(Blank)"|truncatechars:24 }}</label>
+                    <select name="col_map_{{ forloop.parentloop.counter0 }}_{{ col_idx }}" style="font-size:12px;padding:4px 6px;">
+                      {% for f_val, f_lbl in field_opts %}
+                        <option value="{{ f_val }}" {% if current_target == f_val %}selected{% endif %}>{{ f_lbl }}</option>
+                      {% endfor %}
+                    </select>
+                  </div>
+                  {% endwith %}
+                  {% endwith %}
+                {% endfor %}
+              </div>
+            </div>
+          {% endif %}
+          {% endwith %}
+        {% endif %}
+
+        {% if s.preview_rows %}
+          <div class="table-responsive">
+            <table>
+              <thead>
+                <tr><th>Row</th>{% for h in s.headers %}<th>{{ h|default:"—" }}</th>{% endfor %}</tr>
+              </thead>
+              <tbody>
+                {% for pr in s.preview_rows %}
+                <tr>
+                  <td>{{ pr.row_num }}</td>
+                  {% for v in pr.values %}<td>{{ v|truncatechars:32 }}</td>{% endfor %}
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% endif %}
+      </div>
+    {% endfor %}
+
+    <div class="card confirm-panel">
+      <h3 class="card-title" style="margin-bottom:8px;">Safety Confirmations Before Import</h3>
+      <label style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
+        <input type="checkbox" name="allow_overwrite" value="1">
+        <span>Allow updating existing employee / resignation / salary records that already exist in the database (unchecked = skip existing).</span>
+      </label>
+      <label style="display:flex;align-items:center;gap:8px;">
+        <input type="checkbox" name="create_unmatched" value="1">
+        <span>Create basic employee records for names in Date-Wise / Comp Off sheets that do not match any existing employee (leaves missing fields blank; never invents details).</span>
+      </label>
+    </div>
+
+    <button type="submit" class="btn btn-primary">Confirm &amp; Import Selected Sheets</button>
+  </div>
+</form>
+{% endif %}
+
+<div class="card">
+  <div class="card-header"><h2 class="card-title">Previous Import History</h2></div>
+  <div class="table-responsive">
+    <table>
+      <thead><tr><th>Date</th><th>Filename</th><th>Rows Imported</th><th>Skipped</th><th>Warnings</th></tr></thead>
+      <tbody>
+        {% for b in batches %}
+        <tr>
+          <td>{{ b.created_at|fmt_date }} {{ b.created_at|date:"H:i" }}</td>
+          <td>{{ b.filename }}</td>
+          <td><strong>{{ b.rows_imported }}</strong></td>
+          <td>{{ b.rows_skipped }}</td>
+          <td>{{ b.warnings_count }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5">No Excel imports recorded yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

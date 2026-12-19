@@ -1,0 +1,58 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>First-Time Setup - Torii HR Management System</title>
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("torii_hrms_theme") || "light";
+        document.documentElement.setAttribute("data-theme", t === "dark" ? "dark" : "light");
+      } catch (e) {
+        document.documentElement.setAttribute("data-theme", "light");
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="{% static 'css/style.css' %}">
+</head>
+<body class="auth-body">
+  <div class="auth-theme-wrap">
+    <div class="theme-select-wrap" title="Select Theme Mode">
+      <select id="themeSelect" class="theme-select" aria-label="Select Theme Mode">
+        <option value="light">Light Mode &#9728;</option>
+        <option value="dark">Dark Mode &#9790;</option>
+      </select>
+    </div>
+  </div>
+  <div class="auth-card">
+    <div class="auth-logo">
+      <img src="{% static 'img/torii_logo.png' %}" alt="TORII Logo">
+      <div class="auth-brand-subtitle">HR Management System</div>
+    </div>
+    <div class="alert alert-info">
+      Create your private local Administrator login. Your data is stored only on this computer.
+    </div>
+    <form method="post">
+      {% csrf_token %}
+      {% for field in form %}
+        <div class="form-group" style="margin-bottom:12px;">
+          <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+          {% if 'password' in field.name %}
+            <div class="pw-wrap">
+              {{ field }}
+              <button type="button" class="pw-toggle" data-target="{{ field.id_for_label }}">Show</button>
+            </div>
+          {% else %}
+            {{ field }}
+          {% endif %}
+          {% if field.errors %}<div style="color:#dc2626;font-size:12px;">{{ field.errors|join:", " }}</div>{% endif %}
+        </div>
+      {% endfor %}
+      <button type="submit" class="btn btn-primary" style="width:100%;margin-top:6px;">Create Admin Account &amp; Start</button>
+    </form>
+  </div>
+  <script src="{% static 'js/app.js' %}"></script>
+</body>
+</html>

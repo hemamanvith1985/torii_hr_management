@@ -1,0 +1,107 @@
+{% extends "hr/base.html" %}
+{% load static hr_tags %}
+{% block page_title %}HR Dashboard ({{ selected_year }}){% endblock %}
+{% block content %}
+
+<form method="get" class="filter-bar" style="margin-bottom:16px;">
+  <div class="field" style="max-width:140px;">
+    <label for="yearSel">Year</label>
+    <input type="number" id="yearSel" name="year" value="{{ selected_year }}" min="2020" max="2035">
+  </div>
+  <button type="submit" class="btn btn-navy btn-sm">Refresh</button>
+  {% if is_hr_admin %}
+    <a href="{% url 'daily_attendance' %}" class="btn btn-primary btn-sm">+ Record Today's Attendance</a>
+    <a href="{% url 'employee_create' %}" class="btn btn-outline btn-sm">+ Add Employee</a>
+  {% endif %}
+</form>
+
+<div class="kpi-grid">
+  <div class="kpi-card navy"><div class="kpi-label">Total Employees</div><div class="kpi-value">{{ kpis.total_employees }}</div></div>
+  <div class="kpi-card green"><div class="kpi-label">Active Employees</div><div class="kpi-value">{{ kpis.active_employees }}</div></div>
+  <div class="kpi-card red"><div class="kpi-label">Resigned Employees</div><div class="kpi-value">{{ kpis.resigned_employees }}</div></div>
+  <div class="kpi-card"><div class="kpi-label">New Joiners (30d)</div><div class="kpi-value">{{ kpis.new_joiners }}</div></div>
+  <div class="kpi-card green"><div class="kpi-label">Present Today</div><div class="kpi-value">{{ kpis.present_today }}</div></div>
+  <div class="kpi-card amber"><div class="kpi-label">On Leave Today</div><div class="kpi-value">{{ kpis.on_leave_today }}</div></div>
+  <div class="kpi-card"><div class="kpi-label">Casual Leaves Taken</div><div class="kpi-value">{{ kpis.cl_taken|floatformat:"-2" }}</div></div>
+  <div class="kpi-card"><div class="kpi-label">Comp Off Availed</div><div class="kpi-value">{{ kpis.comp_off_availed|floatformat:"-2" }}</div></div>
+  <div class="kpi-card"><div class="kpi-label">Earned Leaves Taken</div><div class="kpi-value">{{ kpis.el_taken|floatformat:"-2" }}</div></div>
+  <div class="kpi-card red"><div class="kpi-label">Total LOP Days</div><div class="kpi-value">{{ kpis.lop_days|floatformat:"-2" }}</div></div>
+  <div class="kpi-card amber"><div class="kpi-label">Pending Documents</div><div class="kpi-value">{{ kpis.pending_docs }}</div></div>
+</div>
+
+<div class="grid-2">
+  <div class="card">
+    <div class="card-header"><h2 class="card-title">Monthly Attendance &amp; Leave Trend ({{ selected_year }})</h2></div>
+    <div class="chart-box"><canvas id="monthlyChart"></canvas></div>
+  </div>
+  <div class="card">
+    <div class="card-header"><h2 class="card-title">Leave Utilisation Breakdown ({{ selected_year }})</h2></div>
+    <div class="chart-box"><canvas id="leaveChart"></canvas></div>
+  </div>
+</div>
+
+<div class="grid-3">
+  <div class="card">
+    <div class="card-header"><h2 class="card-title">Employee Status</h2></div>
+    <div class="chart-box" style="height:220px;"><canvas id="statusChart"></canvas></div>
+  </div>
+
+  <div class="card">
+    <div class="card-header"><h2 class="card-title">Upcoming Birthdays (Next 45 Days)</h2></div>
+    <div class="table-responsive">
+      <table>
+        <thead><tr><th>Employee</th><th>Date</th><th>In</th></tr></thead>
+        <tbody>
+          {% for ev in upcoming_birthdays %}
+          <tr>
+            <td>{{ ev.employee.full_name }}</td>
+            <td>{{ ev.event_date|fmt_date }}</td>
+            <td><span class="badge badge-blue">{% if ev.days_left == 0 %}Today{% else %}{{ ev.days_left }}d{% endif %}</span></td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="3">No upcoming birthdays in the next 45 days.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header"><h2 class="card-title">Upcoming Work Anniversaries</h2></div>
+    <div class="table-responsive">
+      <table>
+        <thead><tr><th>Employee</th><th>Date</th><th>Years</th></tr></thead>
+        <tbody>
+          {% for ev in upcoming_anniversaries %}
+          <tr>
+            <td>{{ ev.employee.full_name }}</td>
+            <td>{{ ev.event_date|fmt_date }}</td>
+            <td><span class="badge badge-green">{{ ev.years_count }} yr</span></td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="3">No upcoming anniversaries in the next 45 days.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script id="chartDataJson" type="application/json">{{ chart_payload_json|safe }}</script>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/torii_charts.js' %}"></script>
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  const payload = JSON.parse(document.getElementById("chartDataJson").textContent || "{}");
+  renderGroupedBarChart("monthlyChart", payload.monthLabels || [], [
+    { label: "Present", data: payload.monthlyPresent || [], color: "#2E6F40" },
+    { label: "Leave Days", data: payload.monthlyLeave || [], lightColor: "#37517E", darkColor: "#FF7900" },
+    { label: "LOP Days", data: payload.monthlyLop || [], color: "#B91C1C" }
+  ]);
+  renderDonutChart("leaveChart", payload.leaveBreakdown || []);
+  renderDonutChart("statusChart", payload.statusBreakdown || []);
+});
+</script>
+{% endblock %}
