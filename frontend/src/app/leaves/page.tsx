@@ -142,8 +142,6 @@ export default function LeaveManagementPage() {
 
   return (
     <AppShell pageTitle={`Leave Management (${year})`}>
-      <ModuleExcelTools moduleKey="leave" showStatementLink />
-
       {msg && <div className={`alert alert-${msg.type}`}>{msg.text}</div>}
 
       <div className="card">
@@ -171,11 +169,17 @@ export default function LeaveManagementPage() {
               </>
             )}
           </div>
-          {user?.is_admin && (
-            <button type="button" className="btn btn-primary" onClick={() => { setShortfallWarn(null); setAddOpen(true); }}>
-              <Plus size={14} /> Add Leave
-            </button>
-          )}
+          <div className="action-group">
+            <ModuleExcelTools
+              moduleKey="leave"
+              exportQuery={`year=${year}&month=${month}&employee=${encodeURIComponent(empFilter)}`}
+            />
+            {user?.is_admin && (
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => { setShortfallWarn(null); setAddOpen(true); }}>
+                <Plus size={14} /> Add Leave
+              </button>
+            )}
+          </div>
         </div>
       </div>
 

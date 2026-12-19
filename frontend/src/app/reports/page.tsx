@@ -1,9 +1,9 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Download } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
+import { ModuleExcelTools } from "@/components/ModuleExcelTools";
 import { apiFetch } from "@/lib/api";
 import { MONTHS } from "@/lib/format";
 
@@ -40,10 +40,12 @@ export default function ReportsHubPage() {
       <div className="card">
         <div className="card-header">
           <h2 className="card-title">Report Generator &amp; Exports (Excel / PDF)</h2>
-          <div style={{ display: "flex", gap: 8 }}>
-            <a href={`/api/reports/hub?${queryParams()}&fmt=excel`} className="btn btn-primary btn-sm"><Download size={13} /> Download Excel</a>
-            <a href={`/api/reports/hub?${queryParams()}&fmt=pdf`} className="btn btn-navy btn-sm"><Download size={13} /> Download PDF</a>
-          </div>
+          <ModuleExcelTools
+            moduleKey={reportKey}
+            hideImport
+            excelHref={`/api/reports/hub?${queryParams()}&fmt=excel`}
+            pdfHref={`/api/reports/hub?${queryParams()}&fmt=pdf`}
+          />
         </div>
 
         <div className="filter-bar" style={{ marginBottom: 0 }}>

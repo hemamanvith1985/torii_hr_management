@@ -1,49 +1,155 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Upload, Download, FileSpreadsheet, Printer } from "lucide-react";
+import { ChevronDown, Download, FileSpreadsheet, FileText, Printer, Upload } from "lucide-react";
 import { useAuth } from "./AuthContext";
 
 export function ModuleExcelTools({
   moduleKey,
   exportQuery = "",
-  showStatementLink = false,
+  excelHref,
+  pdfHref,
+  templateHref,
+  onUploadExcel,
+  hideImport = false,
 }: {
   moduleKey: string;
   exportQuery?: string;
-  showStatementLink?: boolean;
+  excelHref?: string;
+  pdfHref?: string;
+  templateHref?: string;
+  onUploadExcel?: () => void;
+  hideImport?: boolean;
 }) {
   const { user } = useAuth();
+  const [openMenu, setOpenMenu] = useState<"import" | "export" | null>(null);
+  const groupRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (groupRef.current && !groupRef.current.contains(e.target as Node)) {
+        setOpenMenu(null);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenMenu(null);
+    };
+    document.addEventListener("mousedown", onDocClick);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDocClick);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, []);
+
   const qs = exportQuery ? `${exportQuery}&` : "";
+  const resolvedExcelHref = excelHref || `/api/import-export/module/${moduleKey}/export?${qs}fmt=excel`;
+  const resolvedPdfHref = pdfHref || `/api/import-export/module/${moduleKey}/export?${qs}fmt=pdf`;
+  const resolvedTemplateHref = templateHref || `/api/import-export/module/${moduleKey}/template`;
+
   return (
-    <div className="card no-print" style={{ padding: "12px 18px" }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <strong style={{ fontSize: 13 }}>Excel &amp; Print Tools:</strong>
-          {user?.is_admin && (
-            <Link href={`/import-export?module=${moduleKey}`} className="btn btn-primary btn-sm">
-              <Upload size={13} /> Upload Excel (.xlsx / .xls)
-            </Link>
-          )}
-          <a href={`/api/import-export/module/${moduleKey}/template`} className="btn btn-outline btn-sm">
-            <FileSpreadsheet size={13} /> Download Template
-          </a>
-          <a href={`/api/import-export/module/${moduleKey}/export?${qs}fmt=excel`} className="btn btn-outline btn-sm">
-            <Download size={13} /> Download Excel
-          </a>
-          <a href={`/api/import-export/module/${moduleKey}/export?${qs}fmt=pdf`} className="btn btn-navy btn-sm">
-            <Download size={13} /> Download PDF
-          </a>
-          <button type="button" className="btn btn-outline btn-sm" onClick={() => window.print()}>
-            <Printer size={13} /> Print Report
+    <div ref={groupRef} className="torii-dropdown-group no-print">
+      {!hideImport && (
+        <div className={`torii-dropdown-wrap${openMenu === "import" ? " is-open" : ""}`}>
+          <button
+            type="button"
+            className="btn btn-outline btn-sm torii-dropdown-btn"
+            aria-haspopup="menu"
+            aria-expanded={openMenu === "import"}
+            onClick={() => setOpenMenu((m) => (m === "import" ? null : "import"))}
+          >
+            <Upload size={13} />
+            <span>Import</span>
+            <ChevronDown size={13} className="torii-dropdown-chevron" />
           </button>
-          {showStatementLink && (
-            <Link href="/reports/monthly-statement" className="btn btn-outline btn-sm">
-              Monthly HR Statement
-            </Link>
+          {openMenu === "import" && (
+            <div className="torii-dropdown-menu" role="menu">
+              {user?.is_admin &&
+                (onUploadExcel ? (
+                  <button
+                    type="button"
+                    className="torii-dropdown-item"
+                    role="menuitem"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      onUploadExcel();
+                    }}
+                  >
+                    <Upload size={14} />
+                    <span>Upload Excel</span>
+                  </button>
+                ) : (
+                  <Link
+                    href={`/import-export?module=${moduleKey}`}
+                    className="torii-dropdown-item"
+                    role="menuitem"
+                    onClick={() => setOpenMenu(null)}
+                  >
+                    <Upload size={14} />
+                    <span>Upload Excel</span>
+                  </Link>
+                ))}
+              <a
+                href={resolvedTemplateHref}
+                className="torii-dropdown-item"
+                role="menuitem"
+                onClick={() => setOpenMenu(null)}
+              >
+                <FileSpreadsheet size={14} />
+                <span>Download Excel Template</span>
+              </a>
+            </div>
           )}
         </div>
+      )}
+
+      <div className={`torii-dropdown-wrap${openMenu === "export" ? " is-open" : ""}`}>
+        <button
+          type="button"
+          className="btn btn-navy btn-sm torii-dropdown-btn"
+          aria-haspopup="menu"
+          aria-expanded={openMenu === "export"}
+          onClick={() => setOpenMenu((m) => (m === "export" ? null : "export"))}
+        >
+          <Download size={13} />
+          <span>Export</span>
+          <ChevronDown size={13} className="torii-dropdown-chevron" />
+        </button>
+        {openMenu === "export" && (
+          <div className="torii-dropdown-menu" role="menu">
+            <a
+              href={resolvedExcelHref}
+              className="torii-dropdown-item"
+              role="menuitem"
+              onClick={() => setOpenMenu(null)}
+            >
+              <FileSpreadsheet size={14} />
+              <span>Download Excel Records</span>
+            </a>
+            <a
+              href={resolvedPdfHref}
+              className="torii-dropdown-item"
+              role="menuitem"
+              onClick={() => setOpenMenu(null)}
+            >
+              <FileText size={14} />
+              <span>Download PDF</span>
+            </a>
+            <button
+              type="button"
+              className="torii-dropdown-item"
+              role="menuitem"
+              onClick={() => {
+                setOpenMenu(null);
+                window.print();
+              }}
+            >
+              <Printer size={14} />
+              <span>Print Report</span>
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

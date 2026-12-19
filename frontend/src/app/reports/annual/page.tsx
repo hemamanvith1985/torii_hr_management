@@ -49,7 +49,6 @@ export default function AnnualReportPage() {
 
   return (
     <AppShell pageTitle={`Annual Leave Summary — ${year}`}>
-      <ModuleExcelTools moduleKey="annual_reports" exportQuery={`year=${year}&department=${encodeURIComponent(department)}&q=${encodeURIComponent(q)}`} />
       {msg && <div className={`alert alert-${msg.type}`}>{msg.text}</div>}
 
       <div className="filter-bar">
@@ -71,7 +70,13 @@ export default function AnnualReportPage() {
       </div>
 
       <div className="card">
-        <div className="card-header"><h2 className="card-title">12-Month Consolidated Leave Summary ({year})</h2></div>
+        <div className="card-header">
+          <h2 className="card-title">12-Month Consolidated Leave Summary ({year})</h2>
+          <ModuleExcelTools
+            moduleKey="annual_reports"
+            exportQuery={`year=${year}&department=${encodeURIComponent(department)}&q=${encodeURIComponent(q)}`}
+          />
+        </div>
         <div className="table-responsive">
           <table>
             <thead>

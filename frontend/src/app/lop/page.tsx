@@ -72,7 +72,6 @@ export default function LOPManagementPage() {
 
   return (
     <AppShell pageTitle={`Loss of Pay (LOP) — ${year}`}>
-      <ModuleExcelTools moduleKey="lop" exportQuery={`year=${year}&month=${month}&employee=${encodeURIComponent(empFilter)}`} />
       {msg && <div className={`alert alert-${msg.type}`}>{msg.text}</div>}
 
       <div className="filter-bar">
@@ -122,7 +121,10 @@ export default function LOPManagementPage() {
       )}
 
       <div className="card">
-        <div className="card-header"><h2 className="card-title">Payroll LOP Summary</h2></div>
+        <div className="card-header">
+          <h2 className="card-title">Payroll LOP Summary</h2>
+          <ModuleExcelTools moduleKey="lop" exportQuery={`year=${year}&month=${month}&employee=${encodeURIComponent(empFilter)}`} />
+        </div>
         <div className="table-responsive">
           <table>
             <thead><tr><th>Emp ID</th><th>Employee Name</th><th>Period LOP Days</th><th>Overall LOP Days</th></tr></thead>

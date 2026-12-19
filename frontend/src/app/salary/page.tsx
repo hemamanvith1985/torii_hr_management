@@ -59,7 +59,6 @@ export default function SalaryPage() {
 
   return (
     <AppShell pageTitle="Salary Details (Admin Restricted)">
-      <ModuleExcelTools moduleKey="salary" />
       {msg && <div className={`alert alert-${msg.type}`}>{msg.text}</div>}
 
       <div className="filter-bar">
@@ -87,7 +86,10 @@ export default function SalaryPage() {
       </div>
 
       <div className="card">
-        <div className="card-header"><h2 className="card-title">Employee Compensation Records</h2></div>
+        <div className="card-header">
+          <h2 className="card-title">Employee Compensation Records</h2>
+          <ModuleExcelTools moduleKey="salary" exportQuery={q ? `q=${encodeURIComponent(q)}` : ""} />
+        </div>
         <div className="table-responsive">
           <table>
             <thead><tr><th>Emp ID</th><th>Name</th><th>Designation</th><th>Monthly Salary</th><th>Annual CTC</th><th>Effective</th><th>Monthly LOP</th><th>Remarks</th><th>Actions</th></tr></thead>

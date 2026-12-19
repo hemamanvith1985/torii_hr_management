@@ -30,8 +30,6 @@ export default function MonthlyReportPage() {
 
   return (
     <AppShell pageTitle={`Monthly Attendance Report — ${MONTHS[month - 1]} ${year}`}>
-      <ModuleExcelTools moduleKey="monthly_reports" exportQuery={`year=${year}&month=${month}&department=${encodeURIComponent(department)}&q=${encodeURIComponent(q)}`} showStatementLink />
-
       <div className="filter-bar">
         <div className="field" style={{ maxWidth: 160 }}>
           <label>Month</label>
@@ -54,9 +52,15 @@ export default function MonthlyReportPage() {
           <label>Search Employee</label>
           <input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name or ID..." />
         </div>
-        <Link href={`/reports/monthly-statement?year=${year}&month=${month}`} className="btn btn-primary btn-sm">
-          Open Monthly HR Statement
-        </Link>
+        <div className="action-group" style={{ marginLeft: "auto" }}>
+          <ModuleExcelTools
+            moduleKey="monthly_reports"
+            exportQuery={`year=${year}&month=${month}&department=${encodeURIComponent(department)}&q=${encodeURIComponent(q)}`}
+          />
+          <Link href={`/reports/monthly-statement?year=${year}&month=${month}`} className="btn btn-primary btn-sm">
+            Open Monthly HR Statement
+          </Link>
+        </div>
       </div>
 
       <div className="card">

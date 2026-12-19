@@ -2,10 +2,11 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Download, Printer, Plus, Trash2, UploadCloud } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import { ConfirmActionModal } from "@/components/Modal";
+import { ModuleExcelTools } from "@/components/ModuleExcelTools";
 import { ModuleRecycleBin } from "@/components/ModuleRecycleBin";
 import { apiFetch } from "@/lib/api";
 import { MONTHS, fmtDate, fmtNum } from "@/lib/format";
@@ -26,6 +27,7 @@ export default function MonthlyHRStatementPage() {
   const [file, setFile] = useState<File | null>(null);
   const [msg, setMsg] = useState<{ type: "success" | "danger" | "warning"; text: string } | null>(null);
   const [confirmDel, setConfirmDel] = useState(false);
+  const [uploadModalOpen, setUploadModalOpen] = useState(false);
 
   const load = useCallback(async () => {
     const res = await apiFetch(`/api/reports/monthly-statement?year=${year}&month=${month}`);
@@ -69,6 +71,7 @@ export default function MonthlyHRStatementPage() {
       setUploadWarnings(parsed.warnings || []);
       setSourceLabel("Uploaded from Excel (Preview — click Save Report to persist)");
       setEditMode(true);
+      setUploadModalOpen(false);
       setMsg({ type: "success", text: `Read ${parsed.rows?.length || 0} row(s) from '${parsed.sheet_name}'. Review and Save Report.` });
     } catch (err: any) {
       setMsg({ type: "danger", text: err?.message || "Upload failed." });
@@ -127,18 +130,15 @@ export default function MonthlyHRStatementPage() {
       <div className="card no-print">
         <div className="card-header">
           <h2 className="card-title">Monthly HR Statement Controls</h2>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <div className="action-group">
             <Link href={`/reports/monthly?year=${year}&month=${month}`} className="btn btn-outline btn-sm">&larr; Standard Monthly Report</Link>
-            <a href="/api/import-export/module/monthly_reports/template" className="btn btn-outline btn-sm">Download Excel Template</a>
-            <a href={`/api/reports/monthly-statement?year=${year}&month=${month}&export=excel`} className="btn btn-primary btn-sm">
-              <Download size={13} /> Download Excel
-            </a>
-            <a href={`/api/reports/monthly-statement?year=${year}&month=${month}&export=pdf`} className="btn btn-navy btn-sm">
-              <Download size={13} /> Download PDF
-            </a>
-            <button type="button" className="btn btn-outline btn-sm" onClick={() => window.print()}>
-              <Printer size={13} /> Print Report
-            </button>
+            <ModuleExcelTools
+              moduleKey="monthly_reports"
+              templateHref="/api/import-export/module/monthly_reports/template"
+              excelHref={`/api/reports/monthly-statement?year=${year}&month=${month}&export=excel`}
+              pdfHref={`/api/reports/monthly-statement?year=${year}&month=${month}&export=pdf`}
+              onUploadExcel={() => setUploadModalOpen(true)}
+            />
           </div>
         </div>
 
@@ -174,23 +174,6 @@ export default function MonthlyHRStatementPage() {
             </div>
           )}
         </div>
-
-        {user?.is_admin && (
-          <form onSubmit={handleUploadExcel} style={{ marginTop: 14, paddingTop: 12, borderTop: "1px solid var(--border)" }}>
-            <div className="dropzone dropzone-compact">
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
-                <div>
-                  <strong>Upload Monthly Excel Statement (.xlsx / .xls)</strong>
-                  <div style={{ fontSize: 12, color: "var(--muted-text)" }}>Upload an existing monthly statement to preview discrepancies, edit remarks, and save.</div>
-                </div>
-                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                  <input type="file" accept=".xlsx,.xls" onChange={(e) => setFile(e.target.files?.[0] || null)} required />
-                  <button type="submit" className="btn btn-primary btn-sm"><UploadCloud size={13} /> Upload Excel</button>
-                </div>
-              </div>
-            </div>
-          </form>
-        )}
       </div>
 
       {msg && <div className={`alert alert-${msg.type} no-print`}>{msg.text}</div>}
@@ -336,6 +319,29 @@ export default function MonthlyHRStatementPage() {
         onConfirm={() => void handleDeleteStmt()}
         onCancel={() => setConfirmDel(false)}
       />
+
+      {uploadModalOpen && (
+        <div className="torii-modal-backdrop" onClick={() => setUploadModalOpen(false)}>
+          <div className="torii-modal" style={{ maxWidth: 500 }} onClick={(e) => e.stopPropagation()}>
+            <div className="torii-modal-header">
+              <h3 className="torii-modal-title">Upload Monthly Excel Statement ({MONTHS[month - 1]} {year})</h3>
+              <button type="button" className="torii-modal-close" onClick={() => setUploadModalOpen(false)}>&times;</button>
+            </div>
+            <form onSubmit={handleUploadExcel}>
+              <p style={{ fontSize: 13, color: "var(--muted-text)", marginTop: 0 }}>
+                Select a <code>.xlsx</code> or <code>.xls</code> Monthly HR Statement file to preview discrepancies, edit remarks, and save.
+              </p>
+              <div className="form-group" style={{ marginBottom: 14 }}>
+                <input type="file" accept=".xlsx,.xls" onChange={(e) => setFile(e.target.files?.[0] || null)} required />
+              </div>
+              <div className="torii-modal-footer">
+                <button type="button" className="btn btn-outline btn-sm" onClick={() => setUploadModalOpen(false)}>Cancel</button>
+                <button type="submit" className="btn btn-primary btn-sm">Upload Excel</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </AppShell>
   );
 }

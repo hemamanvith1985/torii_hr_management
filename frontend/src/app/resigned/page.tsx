@@ -68,7 +68,6 @@ export default function ResignedPage() {
 
   return (
     <AppShell pageTitle="Resigned Employees">
-      <ModuleExcelTools moduleKey="resigned" />
       {msg && <div className={`alert alert-${msg.type}`}>{msg.text}</div>}
 
       <div className="filter-bar">
@@ -103,7 +102,10 @@ export default function ResignedPage() {
       )}
 
       <div className="card">
-        <div className="card-header"><h2 className="card-title">Resigned Employees Exit Tracker</h2></div>
+        <div className="card-header">
+          <h2 className="card-title">Resigned Employees Exit Tracker</h2>
+          <ModuleExcelTools moduleKey="resigned" exportQuery={q ? `q=${encodeURIComponent(q)}` : ""} />
+        </div>
         <div className="table-responsive">
           <table>
             <thead><tr><th>Emp ID</th><th>Name</th><th>Dept / Desig</th><th>DOJ</th><th>LWD</th><th>Duration</th><th>Handover</th><th>F&amp;F</th><th>Remarks</th>{user?.is_admin && <th>Actions</th>}</tr></thead>

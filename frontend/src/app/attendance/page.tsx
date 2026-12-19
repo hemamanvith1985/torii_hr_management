@@ -107,18 +107,23 @@ export default function DailyAttendancePage() {
 
   return (
     <AppShell pageTitle="Daily Staff Attendance">
-      <ModuleExcelTools moduleKey="daily_attendance" showStatementLink />
       {msg && <div className={`alert alert-${msg.type}`}>{msg.text}</div>}
 
       <div className="card">
         <div className="card-header">
           <h2 className="card-title">Attendance for {fmtDate(selectedDate)}</h2>
-          {data && (
-            <div style={{ display: "flex", gap: 8 }}>
-              <span className="badge badge-green">Recorded: {data.recorded_count}</span>
-              <span className="badge badge-amber">Unrecorded: {data.unrecorded_count}</span>
-            </div>
-          )}
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            {data && (
+              <>
+                <span className="badge badge-green">Recorded: {data.recorded_count}</span>
+                <span className="badge badge-amber">Unrecorded: {data.unrecorded_count}</span>
+              </>
+            )}
+            <ModuleExcelTools
+              moduleKey="daily_attendance"
+              exportQuery={`date=${selectedDate}&department=${encodeURIComponent(department)}&q=${encodeURIComponent(q)}`}
+            />
+          </div>
         </div>
 
         <div className="filter-bar">

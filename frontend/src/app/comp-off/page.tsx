@@ -76,7 +76,6 @@ export default function CompOffPage() {
 
   return (
     <AppShell pageTitle="Comp Off Management">
-      <ModuleExcelTools moduleKey="comp_off" />
       {msg && <div className={`alert alert-${msg.type}`}>{msg.text}</div>}
 
       <div className="filter-bar">
@@ -133,7 +132,10 @@ export default function CompOffPage() {
       )}
 
       <div className="card">
-        <div className="card-header"><h2 className="card-title">Employee Comp Off Balances</h2></div>
+        <div className="card-header">
+          <h2 className="card-title">Employee Comp Off Balances</h2>
+          <ModuleExcelTools moduleKey="comp_off" exportQuery={empFilter ? `employee=${encodeURIComponent(empFilter)}` : ""} />
+        </div>
         <div className="table-responsive">
           <table>
             <thead><tr><th>Emp ID</th><th>Employee Name</th><th>Earned</th><th>Utilised</th><th>Expired</th><th>Available Balance</th></tr></thead>

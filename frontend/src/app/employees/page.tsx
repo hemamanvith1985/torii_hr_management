@@ -62,8 +62,6 @@ export default function EmployeesListPage() {
 
   return (
     <AppShell pageTitle="Employees">
-      <ModuleExcelTools moduleKey="employees" exportQuery={`q=${encodeURIComponent(q)}&department=${encodeURIComponent(department)}`} />
-
       {msg && <div className={`alert alert-${msg.type}`}>{msg.text}</div>}
 
       <div className="filter-bar">
@@ -103,11 +101,14 @@ export default function EmployeesListPage() {
           <input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} />
           Archived Only
         </label>
-        {user?.is_admin && (
-          <Link href="/employees/add" className="btn btn-primary btn-sm">
-            <Plus size={14} /> Add Employee
-          </Link>
-        )}
+        <div className="action-group" style={{ marginLeft: "auto" }}>
+          <ModuleExcelTools moduleKey="employees" exportQuery={`q=${encodeURIComponent(q)}&department=${encodeURIComponent(department)}`} />
+          {user?.is_admin && (
+            <Link href="/employees/add" className="btn btn-primary btn-sm">
+              <Plus size={14} /> Add Employee
+            </Link>
+          )}
+        </div>
       </div>
 
       <div className="card">
