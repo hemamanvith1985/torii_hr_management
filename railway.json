@@ -4,7 +4,7 @@
     "builder": "RAILPACK"
   },
   "deploy": {
-    "startCommand": "python manage.py migrate --noinput && waitress-serve --listen=0.0.0.0:${PORT:-8000} torii_hrms.wsgi:application",
+    "startCommand": "sh -c 'python manage.py migrate --noinput && waitress-serve --listen=0.0.0.0:${PORT:-8000} torii_hrms.wsgi:application'",
     "healthcheckPath": "/login/",
     "restartPolicyType": "ON_FAILURE"
   }

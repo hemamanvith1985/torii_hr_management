@@ -74,6 +74,20 @@ for _env_host_var in ("RAILWAY_PUBLIC_DOMAIN", "RENDER_EXTERNAL_HOSTNAME"):
 if _extra_hosts:
     ALLOWED_HOSTS.extend(_extra_hosts)
     CSRF_TRUSTED_ORIGINS.extend(f"https://{h}" for h in _extra_hosts if "://" not in h)
+
+if os.environ.get("RAILWAY_ENVIRONMENT"):
+    if ".up.railway.app" not in ALLOWED_HOSTS:
+        ALLOWED_HOSTS.append(".up.railway.app")
+    CSRF_TRUSTED_ORIGINS.append("https://*.up.railway.app")
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
+if os.environ.get("RENDER"):
+    if ".onrender.com" not in ALLOWED_HOSTS:
+        ALLOWED_HOSTS.append(".onrender.com")
+    CSRF_TRUSTED_ORIGINS.append("https://*.onrender.com")
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
+if _extra_hosts and "SECURE_PROXY_SSL_HEADER" not in locals():
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 INSTALLED_APPS = [
