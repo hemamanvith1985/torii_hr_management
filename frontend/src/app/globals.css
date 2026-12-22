@@ -1,15 +1,15 @@
 :root,
 [data-theme="light"] {
-  --bg-page: #A4B8D1;
+  --bg-page: #F1F5F9;
   --bg-card: #FFFFFF;
-  --bg-card-inner: #F4F7FA;
-  --bg-table-head: #EEF3F9;
+  --bg-card-inner: #F8FAFC;
+  --bg-table-head: #F1F5F9;
   --bg-table-hover: #EBF1F8;
   --bg-input: #FFFFFF;
   --text-main: #1E293B;
   --muted-text: #475569;
-  --border: #D2DCE8;
-  --input-border: #B8C7D9;
+  --border: #DDE5EE;
+  --input-border: #CBD5E1;
   --accent: #37517E;
   --accent-hover: #2C4166;
   --accent-text: #FFFFFF;
@@ -27,7 +27,7 @@
   --topbar-pill-bg: #37517E;
   --topbar-pill-hover-bg: #46648A;
   --topbar-pill-border: #55749B;
-  --loading-bar-bg: linear-gradient(90deg, #37517E, #46648A, #A4B8D1);
+  --loading-bar-bg: linear-gradient(90deg, #37517E, #46648A, #F1F5F9);
   --auth-brand-border: #37517E;
   --btn-navy-bg: #263B55;
   --btn-navy-hover: #37517E;
