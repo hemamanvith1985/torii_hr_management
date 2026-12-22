@@ -1,15 +1,29 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import { UploadCloud } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import { apiFetch } from "@/lib/api";
 import { fmtDate } from "@/lib/format";
 
+const MODULE_TO_SHEET_TYPE: Record<string, string> = {
+  employees: "employee_master",
+  daily_attendance: "daily_attendance",
+  leave: "date_wise_leave",
+  comp_off: "comp_off",
+  lop: "lop",
+  resigned: "resigned_employees",
+  salary: "salary",
+  monthly_reports: "monthly_summary",
+  annual_reports: "date_wise_leave",
+};
+
 export default function ImportExportPage() {
   const { user } = useAuth();
   const [defaultYear, setDefaultYear] = useState(new Date().getFullYear());
+  const [forcedType, setForcedType] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [staged, setStaged] = useState<any>(null);
@@ -25,6 +39,15 @@ export default function ImportExportPage() {
     const res = await apiFetch("/api/import-export/batches");
     setBatches(res.batches || []);
   };
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const mod = new URLSearchParams(window.location.search).get("module") || "";
+      if (MODULE_TO_SHEET_TYPE[mod]) {
+        setForcedType(MODULE_TO_SHEET_TYPE[mod]);
+      }
+    }
+  }, []);
 
   useEffect(() => {
     if (user?.is_admin) void loadBatches();
@@ -43,6 +66,7 @@ export default function ImportExportPage() {
     const fd = new FormData();
     fd.append("excel_file", file);
     fd.append("default_year", String(defaultYear));
+    if (forcedType) fd.append("forced_type", forcedType);
     try {
       const meta = await apiFetch("/api/import-export/analyze", { method: "POST", body: fd });
       setStaged(meta);
@@ -58,6 +82,33 @@ export default function ImportExportPage() {
       setError(err?.message || "Failed to read Excel file.");
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleChangeSheetType = async (sheetName: string, newType: string) => {
+    setSheetTypes((prev) => ({ ...prev, [sheetName]: newType }));
+    if (!staged) return;
+    try {
+      const res = await apiFetch("/api/import-export/reanalyze-sheet", {
+        method: "POST",
+        body: JSON.stringify({
+          stage_id: staged.stage_id,
+          sheet_name: sheetName,
+          import_type: newType,
+        }),
+      });
+      if (res?.sheet) {
+        setStaged((prev: any) => ({
+          ...prev,
+          sheets: prev.sheets.map((s: any) => (s.sheet_name === sheetName ? res.sheet : s)),
+        }));
+        setSheetMappings((prev) => ({
+          ...prev,
+          [sheetName]: res.sheet.mapping || {},
+        }));
+      }
+    } catch (err: any) {
+      setError(err?.message || "Failed to re-detect sheet columns.");
     }
   };
 
@@ -89,8 +140,16 @@ export default function ImportExportPage() {
     <AppShell pageTitle="Excel Import & Export">
       {error && <div className="alert alert-danger">{error}</div>}
       {result && (
-        <div className="alert alert-success">
-          <strong>Import Complete:</strong> {result.rows_imported} row(s) imported, {result.rows_skipped} row(s) skipped.
+        <div className={`alert ${result.rows_imported > 0 ? "alert-success" : "alert-warning"}`}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+            <div>
+              <strong>Import Complete:</strong> {result.rows_imported} row(s) imported
+              {(result.rows_added > 0 || result.rows_updated > 0) ? ` (${result.rows_added || 0} added, ${result.rows_updated || 0} updated)` : ""}, {result.rows_skipped} row(s) skipped.
+            </div>
+            <Link href="/employees" className="btn btn-outline btn-sm">
+              Open Employee Directory
+            </Link>
+          </div>
           {(result.warnings || []).length > 0 && (
             <ul style={{ margin: "6px 0 0 18px" }}>
               {result.warnings.slice(0, 10).map((w: string, i: number) => <li key={i}>{w}</li>)}
@@ -119,6 +178,17 @@ export default function ImportExportPage() {
             </div>
             <div style={{ display: "inline-flex", gap: 10, alignItems: "center", flexWrap: "wrap", justifyContent: "center" }}>
               <input type="file" accept=".xlsx,.xls" onChange={(e) => setFile(e.target.files?.[0] || null)} required />
+              <label style={{ fontSize: 12.5 }}>Import Mode:</label>
+              <select value={forcedType} onChange={(e) => setForcedType(e.target.value)} style={{ width: 210 }}>
+                <option value="">Auto-Detect Each Sheet</option>
+                <option value="employee_master">Employee Master Info</option>
+                <option value="daily_attendance">Daily Attendance</option>
+                <option value="date_wise_leave">Date-Wise Leave Entries</option>
+                <option value="comp_off">Comp Off Details</option>
+                <option value="lop">LOP Records</option>
+                <option value="resigned_employees">Resigned Employees</option>
+                <option value="salary">Salary Details</option>
+              </select>
               <label style={{ fontSize: 12.5 }}>Default Year:</label>
               <input type="number" value={defaultYear} min={2020} max={2035} onChange={(e) => setDefaultYear(Number(e.target.value) || defaultYear)} style={{ width: 90 }} />
               <button type="submit" className="btn btn-primary btn-sm" disabled={busy}>
@@ -133,7 +203,7 @@ export default function ImportExportPage() {
         <div className="card">
           <div className="card-header">
             <h2 className="card-title">Step 2: Preview &amp; Column Mapping — {staged.original_name}</h2>
-            <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+            <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
               <label style={{ fontSize: 13, fontWeight: 600, display: "flex", alignItems: "center", gap: 6 }}>
                 <input type="checkbox" checked={overwriteExisting} onChange={(e) => setOverwriteExisting(e.target.checked)} />
                 Confirm Overwrite Existing Matches
@@ -152,7 +222,7 @@ export default function ImportExportPage() {
                 </div>
                 <select
                   value={sheetTypes[s.sheet_name] || s.detected_type}
-                  onChange={(e) => setSheetTypes({ ...sheetTypes, [s.sheet_name]: e.target.value })}
+                  onChange={(e) => void handleChangeSheetType(s.sheet_name, e.target.value)}
                   style={{ width: 280 }}
                 >
                   {(staged.sheet_type_choices || []).map((c: any) => (
@@ -165,16 +235,44 @@ export default function ImportExportPage() {
                   {s.warnings.map((w: string, i: number) => <div key={i}>{w}</div>)}
                 </div>
               )}
-              {s.preview_rows?.length > 0 && (
+              {s.headers?.length > 0 && (
                 <div className="table-responsive">
                   <table>
                     <thead>
-                      <tr>{s.headers.map((h: string, i: number) => <th key={i}>{h || `Col ${i + 1}`}</th>)}</tr>
+                      <tr>
+                        {s.headers.map((h: string, i: number) => (
+                          <th key={i} style={{ minWidth: 135 }}>
+                            <div style={{ marginBottom: 4 }}>{h || `Col ${i + 1}`}</div>
+                            {(s.field_options || []).length > 0 && (
+                              <select
+                                value={(sheetMappings[s.sheet_name] || s.mapping)?.[String(i)] || ""}
+                                onChange={(e) =>
+                                  setSheetMappings({
+                                    ...sheetMappings,
+                                    [s.sheet_name]: {
+                                      ...(sheetMappings[s.sheet_name] || s.mapping),
+                                      [String(i)]: e.target.value,
+                                    },
+                                  })
+                                }
+                                style={{ width: "100%", fontSize: 11.5, padding: "3px 6px" }}
+                              >
+                                {(s.field_options || []).map((opt: any) => (
+                                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                ))}
+                              </select>
+                            )}
+                          </th>
+                        ))}
+                      </tr>
                     </thead>
                     <tbody>
-                      {s.preview_rows.map((r: string[], ri: number) => (
+                      {(s.preview_rows || []).map((r: string[], ri: number) => (
                         <tr key={ri}>{r.map((val, ci) => <td key={ci}>{val}</td>)}</tr>
                       ))}
+                      {(!s.preview_rows || s.preview_rows.length === 0) && (
+                        <tr><td colSpan={s.headers.length}>No data rows detected below the header row.</td></tr>
+                      )}
                     </tbody>
                   </table>
                 </div>

@@ -15,6 +15,7 @@ import { createBackup, restoreBackupFromFile } from "../src/services/backup.js";
 import { getCompletedServiceInfo, getEmployeeLeaveBalance, previewAutomaticClCredits, syncAutomaticClCredits } from "../src/services/leaveEngine.js";
 import { exportMonthlyStatementExcelBuffer, exportMonthlyStatementPdfBuffer } from "../src/services/monthlyStatement.js";
 import { hashPasswordDjangoCompatible, verifyPasswordDjangoCompatible } from "../src/utils/auth.js";
+import * as XLSX from "xlsx";
 
 function startTestServer() {
   const app = createApp();
@@ -276,6 +277,66 @@ test("Django pbkdf2_sha256 compatibility & end-to-end HRMS workflows", async () 
 
     const preview = previewAutomaticClCredits("2026-05-15");
     assert.equal(preview.ready_count, 0);
+
+    // 11. Test Excel Employee Import (custom Sheet1 tab, leading zero IDs, Employee Name column, & template tab)
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.aoa_to_sheet([
+      ["TORII MINDS LLP - Staff Upload"],
+      [],
+      ["Emp ID", "Employee Name", "Department", "Designation", "DOJ", "Mobile"],
+      ["0091", "Sample Upload One", "Engineering", "Developer", new Date(2025, 0, 1), "9000000091"],
+      ["0092", "Sample Upload Two", "Operations", "Coordinator", "15 March 2025", "9000000092"],
+    ]);
+    ws["A4"].z = "0000";
+    ws["A5"].z = "0000";
+    XLSX.utils.book_append_sheet(wb, ws, "Sheet1");
+    const xlBuf = XLSX.write(wb, { type: "buffer", bookType: "xlsx" });
+
+    const fd1 = new FormData();
+    fd1.append("excel_file", new Blob([xlBuf]), "staff_upload.xlsx");
+    fd1.append("default_year", "2025");
+    const an1 = await reqWithCookie(baseUrl, "/api/import-export/analyze", { method: "POST", body: fd1 }, cookie);
+    assert.equal(an1.status, 200);
+    assert.equal(an1.json.sheets[0].detected_type, "employee_master");
+    assert.equal(an1.json.sheets[0].row_count, 2);
+
+    const rean = await reqWithCookie(
+      baseUrl,
+      "/api/import-export/reanalyze-sheet",
+      {
+        method: "POST",
+        body: JSON.stringify({ stage_id: an1.json.stage_id, sheet_name: "Sheet1", import_type: "employee_master" }),
+      },
+      cookie
+    );
+    assert.equal(rean.status, 200);
+    assert.equal(rean.json.sheet.mapping["0"], "employee_id");
+    assert.equal(rean.json.sheet.mapping["1"], "full_name");
+
+    const ex1 = await reqWithCookie(
+      baseUrl,
+      "/api/import-export/execute",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          stage_id: an1.json.stage_id,
+          sheets: [{ sheet_name: "Sheet1", import_type: "employee_master", mapping: an1.json.sheets[0].mapping }],
+          overwrite_existing: false,
+        }),
+      },
+      cookie
+    );
+    assert.equal(ex1.status, 200);
+    assert.equal(ex1.json.rows_imported, 2);
+    assert.equal(ex1.json.rows_added, 2);
+
+    const empList = await reqWithCookie(baseUrl, "/api/employees", {}, cookie);
+    assert.equal(empList.status, 200);
+    const upOne = empList.json.employees.find((e: any) => e.employee_id === "0091");
+    assert.ok(upOne);
+    assert.equal(upOne.full_name, "Sample Upload One");
+    assert.equal(upOne.date_of_joining, "2025-01-01");
+    assert.equal(empList.json.employees.some((e: any) => e.employee_id === "0092"), true);
   } finally {
     server.close();
   }

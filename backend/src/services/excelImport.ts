@@ -59,6 +59,7 @@ export const TARGET_FIELD_OPTIONS: Record<string, Array<{ value: string; label: 
     { value: "working_location", label: "Working Location" },
     { value: "previous_experience", label: "Previous Experience" },
     { value: "total_experience", label: "Total Experience" },
+    { value: "employee_status", label: "Employee Status" },
     { value: "reporting_manager", label: "Reporting Manager" },
     { value: "ug_qualification", label: "UG Qualification" },
     { value: "ug_university", label: "UG University" },
@@ -156,11 +157,32 @@ export const TARGET_FIELD_OPTIONS: Record<string, Array<{ value: string; label: 
   ],
 };
 
+function excelDateToIso(d: Date): string {
+  // SheetJS cellDates can emit dates 1ms-60s before midnight local time due to 1900 epoch rounding
+  const snapped = new Date(Math.round(d.getTime() / 60000) * 60000);
+  return toIsoDate(snapped);
+}
+
+function cleanText(val: unknown): string {
+  if (val === null || val === undefined) return "";
+  const s = String(val).trim();
+  if (!s || s === "—" || s === "–" || s === "-" || s.toLowerCase() === "n/a") return "";
+  return s;
+}
+
 function readCellFormatted(sheet: XLSX.WorkSheet, r: number, c: number): { raw: unknown; text: string; numFmt: string } {
   const addr = XLSX.utils.encode_cell({ r, c });
   const cell = sheet[addr];
   if (!cell) return { raw: "", text: "", numFmt: "" };
-  const text = cell.w !== undefined ? String(cell.w).trim() : cell.v !== undefined ? String(cell.v).trim() : "";
+  let text = "";
+  if (cell.w !== undefined) {
+    text = String(cell.w).trim();
+  } else if (cell.v instanceof Date && !Number.isNaN(cell.v.getTime())) {
+    text = excelDateToIso(cell.v);
+    text = toIsoDate(cell.v);
+  } else if (cell.v !== undefined) {
+    text = String(cell.v).trim();
+  }
   return { raw: cell.v ?? "", text, numFmt: String(cell.z || "") };
 }
 
@@ -183,7 +205,7 @@ export function cellToIdStr(cellInfo: { raw: unknown; text: string; numFmt: stri
 export function parseFlexibleDate(val: unknown, defaultYear = 2026): { start: string | null; end: string | null; warning: string | null } {
   if (val === null || val === undefined || val === "") return { start: null, end: null, warning: null };
   if (val instanceof Date && !Number.isNaN(val.getTime())) {
-    const iso = toIsoDate(val);
+    const iso = excelDateToIso(val);
     return { start: iso, end: iso, warning: null };
   }
   const text = String(val).replace(/\s+/g, " ").trim().replace(/\.$/, "");
@@ -264,10 +286,33 @@ export function normalizeLeaveType(rawVal: unknown): { leaveType: string; days: 
   return { leaveType: txt, days, warning: `Uncommon leave code '${txt}' mapped as Other/custom` };
 }
 
-function classifySheet(sheetName: string): string {
+function classifySheet(sheetName: string, sheet?: XLSX.WorkSheet): string {
   const lower = sheetName.trim().toLowerCase();
   if (lower.includes("latest") && lower.includes("emp")) return "employee_master";
-  if (["emp info", "emp_info", "employee info", "employees", "employee master"].includes(lower)) return "employee_master";
+  if (
+    [
+      "emp info",
+      "emp_info",
+      "employee info",
+      "employees",
+      "employee master",
+      "employee import template",
+      "employee master report",
+      "active employee report",
+      "employee directory",
+      "employee list",
+      "staff list",
+      "emp list",
+      "emp details",
+      "employee details",
+      "emp master",
+    ].includes(lower)
+  ) {
+    return "employee_master";
+  }
+  if ((lower.includes("employee") || lower.includes("staff")) && (lower.includes("import") || lower.includes("template") || lower.includes("master") || lower.includes("directory") || lower.includes("report"))) {
+    return "employee_master";
+  }
   if (lower.includes("daily") && lower.includes("attendance")) return "daily_attendance";
   if (lower.includes("resigned") && lower.includes("leave")) return "date_wise_leave";
   if (lower.includes("resigned")) return "resigned_employees";
@@ -276,6 +321,32 @@ function classifySheet(sheetName: string): string {
   if (lower.includes("date wise") || lower.includes("datewise") || lower.includes("leave")) return "date_wise_leave";
   if (lower.includes("salary")) return "salary";
   if (MONTH_NAME_MAP[lower] || lower.includes("attendance")) return "monthly_summary";
+
+  // Fallback: detect sheet type from header keywords (handles Sheet1 / Data / custom tab names)
+  if (sheet) {
+    const range = XLSX.utils.decode_range(sheet["!ref"] || "A1");
+    const maxR = Math.min(range.e.r, 14);
+    const maxC = Math.min(range.e.c, 35);
+    for (let r = range.s.r; r <= maxR; r++) {
+      const cells: string[] = [];
+      for (let c = range.s.c; c <= maxC; c++) {
+        const t = readCellFormatted(sheet, r, c).text.toLowerCase();
+        if (t) cells.push(t);
+      }
+      const line = cells.join(" | ");
+      if (!line) continue;
+      const hasId = line.includes("employee id") || line.includes("emp id") || line.includes("emp. id") || line.includes("staff id");
+      const hasName = line.includes("full name") || line.includes("employee name") || line.includes("staff name") || line.includes("staff full name");
+      if (line.includes("attendance status")) return "daily_attendance";
+      if (line.includes("resignation date") || line.includes("last working date")) return "resigned_employees";
+      if (line.includes("worked date") && line.includes("comp")) return "comp_off";
+      if (line.includes("monthly salary") || line.includes("annual ctc")) return "salary";
+      if (hasId && (hasName || line.includes("designation") || line.includes("date of joining"))) {
+        if (line.includes("leave type")) return "date_wise_leave";
+        return "employee_master";
+      }
+    }
+  }
   return "ignore";
 }
 
@@ -289,23 +360,48 @@ function autoMapColumns(headers: string[], sheetType: string): Record<string, st
       return;
     }
     if (sheetType === "employee_master") {
-      if (hl.includes("faculty id")) mapping[colKey] = "faculty_id";
-      else if (hl.includes("employee id") || hl.includes("emp id")) mapping[colKey] = "employee_id";
-      else if (hl.includes("staff full name") || hl.includes("full name")) mapping[colKey] = "full_name";
-      else if (hl.includes("first name")) mapping[colKey] = "first_name";
+      if (hl === "sl.no" || hl === "sl no" || hl === "s.no" || hl === "sno" || hl === "sr.no" || hl === "sr no") mapping[colKey] = "";
+      else if (hl.includes("faculty id")) mapping[colKey] = "faculty_id";
+      else if (
+        hl.includes("employee id") ||
+        hl.includes("emp id") ||
+        hl.includes("emp. id") ||
+        hl.includes("emp_id") ||
+        hl.includes("emp no") ||
+        hl.includes("emp. no") ||
+        hl.includes("employee no") ||
+        hl.includes("staff id") ||
+        hl === "id"
+      ) {
+        mapping[colKey] = "employee_id";
+      } else if (
+        hl.includes("staff full name") ||
+        hl.includes("full name") ||
+        hl.includes("employee name") ||
+        hl.includes("staff name") ||
+        hl.includes("emp name") ||
+        hl.includes("name of the staff") ||
+        hl === "name"
+      ) {
+        mapping[colKey] = "full_name";
+      } else if (hl.includes("first name")) mapping[colKey] = "first_name";
       else if (hl.includes("surname") || hl.includes("last name")) mapping[colKey] = "last_name";
-      else if (hl.includes("designation")) mapping[colKey] = "designation";
-      else if (hl.includes("department")) mapping[colKey] = "department";
-      else if (hl.includes("date of birth") || hl === "dob") mapping[colKey] = "date_of_birth";
-      else if (hl.includes("date of joining") || hl === "doj") mapping[colKey] = "date_of_joining";
-      else if (hl.includes("gender")) mapping[colKey] = "gender";
+      else if (hl.includes("designation") || hl === "role" || hl === "position") mapping[colKey] = "designation";
+      else if (hl.includes("department") || hl === "dept") mapping[colKey] = "department";
+      else if (hl.includes("date of birth") || hl.includes("birth date") || hl === "dob") mapping[colKey] = "date_of_birth";
+      else if (hl.includes("date of joining") || hl.includes("joining date") || hl === "doj") mapping[colKey] = "date_of_joining";
+      else if (hl.includes("gender") || hl === "sex") mapping[colKey] = "gender";
       else if (hl.includes("marital")) mapping[colKey] = "marital_status";
       else if (hl.includes("emergency")) mapping[colKey] = "emergency_contact_number";
-      else if (hl.includes("mobile") || hl.includes("phone")) mapping[colKey] = "mobile_number";
+      else if (hl.includes("mobile") || hl.includes("phone") || hl.includes("contact")) mapping[colKey] = "mobile_number";
       else if (hl.includes("ncet") || hl.includes("college")) mapping[colKey] = "college_email";
       else if (hl.includes("torii")) mapping[colKey] = "torii_email";
-      else if (hl.includes("mail")) mapping[colKey] = "personal_email";
+      else if (hl.includes("personal") && hl.includes("mail")) mapping[colKey] = "personal_email";
+      else if (hl.includes("email") || hl.includes("e-mail") || hl.includes("mail")) mapping[colKey] = "personal_email";
       else if (hl.includes("address")) mapping[colKey] = "address";
+      else if (hl.includes("previous") && hl.includes("exp")) mapping[colKey] = "previous_experience";
+      else if ((hl.includes("total") && hl.includes("exp")) || hl === "experience") mapping[colKey] = "total_experience";
+      else if (hl.includes("employee status") || hl === "status") mapping[colKey] = "employee_status";
       else if (hl.includes("pan")) mapping[colKey] = "pan_number";
       else if (hl.includes("pf") || hl.includes("nps")) mapping[colKey] = "pf_nps_number";
       else if (hl.includes("aadhaar") || hl.includes("aadhar")) mapping[colKey] = "aadhaar_number";
@@ -314,6 +410,7 @@ function autoMapColumns(headers: string[], sheetType: string): Record<string, st
       else if (hl.includes("bank name")) mapping[colKey] = "bank_name";
       else if (hl.includes("branch")) mapping[colKey] = "bank_branch";
       else if (hl.includes("ifsc")) mapping[colKey] = "ifsc_code";
+      else if (hl.includes("additional") && hl.includes("qual")) mapping[colKey] = "additional_qualifications";
       else if (hl.includes("pg course") || hl.includes("pg qualification")) mapping[colKey] = "pg_qualification";
       else if (hl.includes("pg university")) mapping[colKey] = "pg_university";
       else if (hl.includes("pg year") || hl.includes("pg passing")) mapping[colKey] = "pg_passing_year";
@@ -401,10 +498,14 @@ function autoMapColumns(headers: string[], sheetType: string): Record<string, st
 
 function findHeaderRow(sheet: XLSX.WorkSheet, sheetType: string) {
   const range = XLSX.utils.decode_range(sheet["!ref"] || "A1");
-  const maxR = Math.min(range.e.r, 11);
+  const maxR = Math.min(range.e.r, 14);
   const maxC = Math.min(range.e.c, 49);
   const keywordsMap: Record<string, string[]> = {
-    employee_master: ["faculty id", "employee id", "staff full name", "full name", "designation"],
+    employee_master: [
+      "faculty id", "employee id", "emp id", "emp. id", "staff id",
+      "staff full name", "full name", "employee name", "staff name",
+      "designation", "department", "date of joining", "doj", "mobile", "torii email",
+    ],
     daily_attendance: ["date", "employee id", "employee name", "attendance status"],
     resigned_employees: ["employee id", "employee name", "last working date"],
     date_wise_leave: ["name", "date", "leave type"],
@@ -416,6 +517,7 @@ function findHeaderRow(sheet: XLSX.WorkSheet, sheetType: string) {
   const kws = keywordsMap[sheetType] || [];
   let bestRow = range.s.r;
   let bestScore = -1;
+  let bestColCount = -1;
   let bestHeaders: string[] = [];
 
   for (let r = range.s.r; r <= maxR; r++) {
@@ -423,10 +525,13 @@ function findHeaderRow(sheet: XLSX.WorkSheet, sheetType: string) {
     for (let c = range.s.c; c <= maxC; c++) {
       vals.push(readCellFormatted(sheet, r, c).text);
     }
+    const nonEmptyCount = vals.filter(Boolean).length;
+    if (!nonEmptyCount) continue;
     const joined = vals.filter(Boolean).join(" | ").toLowerCase();
     const score = kws.reduce((s, kw) => s + (joined.includes(kw) ? 1 : 0), 0);
-    if (score > bestScore && vals.some(Boolean)) {
+    if (score > bestScore || (score === bestScore && nonEmptyCount > bestColCount)) {
       bestScore = score;
+      bestColCount = nonEmptyCount;
       bestRow = r;
       bestHeaders = vals;
     }
@@ -435,6 +540,96 @@ function findHeaderRow(sheet: XLSX.WorkSheet, sheetType: string) {
     bestHeaders.pop();
   }
   return { headerRow: bestRow, headers: bestHeaders };
+}
+
+function buildSheetMeta(
+  ws: XLSX.WorkSheet,
+  sname: string,
+  sheetType: string,
+  existingEmpIds: Set<string>,
+  deletedEmpIds: Set<string>
+) {
+  const { headerRow, headers } = findHeaderRow(ws, sheetType);
+  const mapping = autoMapColumns(headers, sheetType);
+  const range = XLSX.utils.decode_range(ws["!ref"] || "A1");
+  const warnings: string[] = [];
+
+  if (sheetType === "monthly_summary") {
+    const topBanner = Array.from({ length: Math.min(5, range.e.r + 1) }, (_, r) =>
+      Array.from({ length: Math.min(8, range.e.c + 1) }, (_, c) => readCellFormatted(ws, r, c).text).join(" ")
+    )
+      .join(" ")
+      .toLowerCase();
+    const sLow = sname.trim().toLowerCase();
+    const sheetMonth = MONTH_NAME_MAP[sLow] || Object.entries(MONTH_NAME_MAP).find(([k]) => sLow.startsWith(k))?.[1];
+    const headingMonth = Object.entries(MONTH_NAME_MAP).find(([k]) => k.length > 3 && topBanner.includes(`month of ${k}`))?.[1];
+    if (sheetMonth && headingMonth && sheetMonth !== headingMonth) {
+      warnings.push(
+        `Conflicting month heading: Worksheet tab is '${sname}' (month ${sheetMonth}), banner says '${MONTH_NAMES[headingMonth - 1]}'.`
+      );
+    }
+  }
+
+  const previewRows: string[][] = [];
+  let rowCount = 0;
+  const seenIds = new Set<string>();
+  let missingIds = 0;
+  let dupIds = 0;
+
+  for (let r = headerRow + 1; r <= range.e.r; r++) {
+    const rowTexts: string[] = [];
+    let nonEmpty = false;
+    for (let c = 0; c < headers.length; c++) {
+      const info = readCellFormatted(ws, r, range.s.c + c);
+      const mappedField = mapping[String(c)];
+      const valStr = mappedField === "employee_id" || mappedField === "faculty_id" ? cellToIdStr(info) : info.text;
+      if (valStr) nonEmpty = true;
+      rowTexts.push(valStr);
+    }
+    if (!nonEmpty) continue;
+    rowCount += 1;
+    if (previewRows.length < 8) previewRows.push(rowTexts);
+
+    const idColIdx = Object.entries(mapping).find(([, v]) => v === "employee_id")?.[0];
+    if (idColIdx !== undefined) {
+      const eid = rowTexts[Number(idColIdx)]?.trim() || "";
+      if (!eid) missingIds += 1;
+      else {
+        if (seenIds.has(eid.toLowerCase())) dupIds += 1;
+        seenIds.add(eid.toLowerCase());
+      }
+    }
+  }
+
+  if (sheetType === "employee_master") {
+    const mappedVals = new Set(Object.values(mapping).filter(Boolean));
+    if (!mappedVals.has("employee_id")) {
+      warnings.push("No column is mapped to 'Employee ID'. Please select Employee ID in the column mapping dropdown before importing.");
+    }
+    if (!mappedVals.has("full_name") && !mappedVals.has("first_name")) {
+      warnings.push("No column is mapped to 'Employee Full Name'. Please map the Name column before importing.");
+    }
+  }
+  if (missingIds > 0) warnings.push(`${missingIds} row(s) are missing Employee ID.`);
+  if (dupIds > 0) warnings.push(`${dupIds} duplicate Employee ID row(s) inside this sheet.`);
+  if (sheetType === "employee_master") {
+    const overlap = [...seenIds].filter((id) => existingEmpIds.has(id)).length;
+    if (overlap > 0) warnings.push(`${overlap} Employee ID(s) already exist in Employee Directory (check Overwrite to update them).`);
+    const deletedOverlap = [...seenIds].filter((id) => deletedEmpIds.has(id)).length;
+    if (deletedOverlap > 0) warnings.push(`${deletedOverlap} Employee ID(s) match records in Recycle Bin (check Overwrite to restore and update them).`);
+  }
+
+  return {
+    sheet_name: sname,
+    detected_type: sheetType,
+    header_row: headerRow,
+    headers,
+    mapping,
+    row_count: rowCount,
+    preview_rows: previewRows,
+    warnings,
+    field_options: TARGET_FIELD_OPTIONS[sheetType] || [],
+  };
 }
 
 export function analyzeWorkbookBuffer(buffer: Buffer, originalName: string, defaultYear: number, forcedType?: string) {
@@ -451,81 +646,17 @@ export function analyzeWorkbookBuffer(buffer: Buffer, originalName: string, defa
       e.employee_id.trim().toLowerCase()
     )
   );
+  const deletedEmpIds = new Set(
+    (db.prepare("SELECT employee_id FROM hr_employee WHERE is_deleted = 1").all() as Array<{ employee_id: string }>).map((e) =>
+      e.employee_id.trim().toLowerCase()
+    )
+  );
 
   const sheetsMeta: Array<any> = [];
   for (const sname of wb.SheetNames) {
     const ws = wb.Sheets[sname];
-    const sheetType = forcedType || classifySheet(sname);
-    const { headerRow, headers } = findHeaderRow(ws, sheetType);
-    const mapping = autoMapColumns(headers, sheetType);
-    const range = XLSX.utils.decode_range(ws["!ref"] || "A1");
-    const warnings: string[] = [];
-
-    if (sheetType === "monthly_summary") {
-      const topBanner = Array.from({ length: Math.min(5, range.e.r + 1) }, (_, r) =>
-        Array.from({ length: Math.min(8, range.e.c + 1) }, (_, c) => readCellFormatted(ws, r, c).text).join(" ")
-      )
-        .join(" ")
-        .toLowerCase();
-      const sLow = sname.trim().toLowerCase();
-      const sheetMonth = MONTH_NAME_MAP[sLow] || Object.entries(MONTH_NAME_MAP).find(([k]) => sLow.startsWith(k))?.[1];
-      const headingMonth = Object.entries(MONTH_NAME_MAP).find(([k]) => k.length > 3 && topBanner.includes(`month of ${k}`))?.[1];
-      if (sheetMonth && headingMonth && sheetMonth !== headingMonth) {
-        warnings.push(
-          `Conflicting month heading: Worksheet tab is '${sname}' (month ${sheetMonth}), banner says '${MONTH_NAMES[headingMonth - 1]}'.`
-        );
-      }
-    }
-
-    const previewRows: string[][] = [];
-    let rowCount = 0;
-    const seenIds = new Set<string>();
-    let missingIds = 0;
-    let dupIds = 0;
-
-    for (let r = headerRow + 1; r <= range.e.r; r++) {
-      const rowTexts: string[] = [];
-      let nonEmpty = false;
-      for (let c = 0; c < headers.length; c++) {
-        const info = readCellFormatted(ws, r, range.s.c + c);
-        const mappedField = mapping[String(c)];
-        const valStr = mappedField === "employee_id" || mappedField === "faculty_id" ? cellToIdStr(info) : info.text;
-        if (valStr) nonEmpty = true;
-        rowTexts.push(valStr);
-      }
-      if (!nonEmpty) continue;
-      rowCount += 1;
-      if (previewRows.length < 8) previewRows.push(rowTexts);
-
-      const idColIdx = Object.entries(mapping).find(([, v]) => v === "employee_id")?.[0];
-      if (idColIdx !== undefined) {
-        const eid = rowTexts[Number(idColIdx)]?.trim() || "";
-        if (!eid) missingIds += 1;
-        else {
-          if (seenIds.has(eid.toLowerCase())) dupIds += 1;
-          seenIds.add(eid.toLowerCase());
-        }
-      }
-    }
-
-    if (missingIds > 0) warnings.push(`${missingIds} row(s) are missing Employee ID.`);
-    if (dupIds > 0) warnings.push(`${dupIds} duplicate Employee ID row(s) inside this sheet.`);
-    if (sheetType === "employee_master") {
-      const overlap = [...seenIds].filter((id) => existingEmpIds.has(id)).length;
-      if (overlap > 0) warnings.push(`${overlap} Employee ID(s) already exist in the database (require Overwrite toggle to update).`);
-    }
-
-    sheetsMeta.push({
-      sheet_name: sname,
-      detected_type: sheetType,
-      header_row: headerRow,
-      headers,
-      mapping,
-      row_count: rowCount,
-      preview_rows: previewRows,
-      warnings,
-      field_options: TARGET_FIELD_OPTIONS[sheetType] || [],
-    });
+    const sheetType = forcedType || classifySheet(sname, ws);
+    sheetsMeta.push(buildSheetMeta(ws, sname, sheetType, existingEmpIds, deletedEmpIds));
   }
 
   const meta = {
@@ -537,6 +668,34 @@ export function analyzeWorkbookBuffer(buffer: Buffer, originalName: string, defa
   };
   fs.writeFileSync(path.join(paths.importStagingDir, `${stageId}.json`), JSON.stringify(meta), "utf-8");
   return meta;
+}
+
+export function reanalyzeStagedSheet(stageId: string, sheetName: string, newType: string) {
+  const paths = getPaths();
+  const meta = loadStagedMeta(stageId);
+  if (!meta || !fs.existsSync(meta.stage_file)) {
+    throw new Error("Staged import session expired or missing. Please upload again.");
+  }
+  const wb = XLSX.read(fs.readFileSync(meta.stage_file), { type: "buffer", cellDates: true });
+  const ws = wb.Sheets[sheetName];
+  if (!ws) throw new Error(`Sheet '${sheetName}' not found.`);
+
+  const db = getDb();
+  const existingEmpIds = new Set(
+    (db.prepare("SELECT employee_id FROM hr_employee WHERE is_deleted = 0").all() as Array<{ employee_id: string }>).map((e) =>
+      e.employee_id.trim().toLowerCase()
+    )
+  );
+  const deletedEmpIds = new Set(
+    (db.prepare("SELECT employee_id FROM hr_employee WHERE is_deleted = 1").all() as Array<{ employee_id: string }>).map((e) =>
+      e.employee_id.trim().toLowerCase()
+    )
+  );
+
+  const updated = buildSheetMeta(ws, sheetName, newType, existingEmpIds, deletedEmpIds);
+  meta.sheets = meta.sheets.map((s: any) => (s.sheet_name === sheetName ? updated : s));
+  fs.writeFileSync(path.join(paths.importStagingDir, `${stageId}.json`), JSON.stringify(meta), "utf-8");
+  return updated;
 }
 
 export function loadStagedMeta(stageId: string) {
@@ -563,6 +722,8 @@ export function executeStagedImport(
   const now = nowIso();
 
   let rowsImported = 0;
+  let rowsAdded = 0;
+  let rowsUpdated = 0;
   let rowsSkipped = 0;
   const messagesLog: string[] = [];
   const warnings: string[] = [];
@@ -617,75 +778,129 @@ export function executeStagedImport(
         }
         if (!hasAny) continue;
 
-        const eid = String(rowData.employee_id || "").trim();
-        const fname = String(rowData.full_name || `${rowData.first_name || ""} ${rowData.last_name || ""}`).trim();
+        const eid = cleanText(rowData.employee_id);
+        const rawFullName = cleanText(rowData.full_name);
+        const rawFirst = cleanText(rowData.first_name);
+        const rawLast = cleanText(rowData.last_name);
+        const fname = rawFullName || `${rawFirst} ${rawLast}`.trim();
 
         if (importType === "employee_master") {
           if (!eid || !fname) {
             skippedHere += 1;
+            warnings.push(
+              `Sheet '${sMeta.sheet_name}' row ${r + 1}: Skipped because ${!eid && !fname ? "Employee ID and Full Name are" : !eid ? "Employee ID is" : "Full Name is"} empty.`
+            );
             continue;
           }
           const existing = db.prepare("SELECT * FROM hr_employee WHERE employee_id = ?").get(eid) as Record<string, any> | undefined;
           const dob = parseFlexibleDate(rowData.date_of_birth, defaultYear).start;
           const doj = parseFlexibleDate(rowData.date_of_joining, defaultYear).start;
+          const rawStatus = cleanText(rowData.employee_status);
+          const empStatus = ["Active", "On Notice", "Resigned", "Inactive"].includes(rawStatus) ? rawStatus : "";
+
           if (existing) {
             if (!overwriteExisting) {
               skippedHere += 1;
+              warnings.push(
+                `Sheet '${sMeta.sheet_name}' row ${r + 1}: Employee '${eid} - ${fname}' already exists${existing.is_deleted ? " (in Recycle Bin)" : ""}. Check 'Confirm Overwrite Existing Matches' to update.`
+              );
               continue;
             }
             db.prepare(
-              `UPDATE hr_employee SET full_name = COALESCE(NULLIF(?, ''), full_name), faculty_id = COALESCE(NULLIF(?, ''), faculty_id),
-               department = COALESCE(NULLIF(?, ''), department), designation = COALESCE(NULLIF(?, ''), designation),
-               date_of_dob = ?, date_of_joining = COALESCE(?, date_of_joining), mobile_number = COALESCE(NULLIF(?, ''), mobile_number),
-               torii_email = COALESCE(NULLIF(?, ''), torii_email), college_email = COALESCE(NULLIF(?, ''), college_email),
-               personal_email = COALESCE(NULLIF(?, ''), personal_email), is_deleted = 0, updated_at = ? WHERE id = ?`
-            );
-            // Safe explicit update preserving fields
-            db.prepare(
               `UPDATE hr_employee SET
-                 full_name = ?, faculty_id = COALESCE(NULLIF(?, ''), faculty_id),
-                 department = COALESCE(NULLIF(?, ''), department), designation = COALESCE(NULLIF(?, ''), designation),
-                 date_of_birth = COALESCE(?, date_of_birth), date_of_joining = COALESCE(?, date_of_joining),
-                 gender = COALESCE(NULLIF(?, ''), gender), marital_status = COALESCE(NULLIF(?, ''), marital_status),
-                 mobile_number = COALESCE(NULLIF(?, ''), mobile_number), emergency_contact_number = COALESCE(NULLIF(?, ''), emergency_contact_number),
-                 personal_email = COALESCE(NULLIF(?, ''), personal_email), college_email = COALESCE(NULLIF(?, ''), college_email),
-                 torii_email = COALESCE(NULLIF(?, ''), torii_email), address = COALESCE(NULLIF(?, ''), address),
-                 pan_number = COALESCE(NULLIF(?, ''), pan_number), aadhaar_number = COALESCE(NULLIF(?, ''), aadhaar_number),
-                 pf_nps_number = COALESCE(NULLIF(?, ''), pf_nps_number), bank_account_details = COALESCE(NULLIF(?, ''), bank_account_details),
-                 bank_name = COALESCE(NULLIF(?, ''), bank_name), bank_branch = COALESCE(NULLIF(?, ''), bank_branch),
-                 ifsc_code = COALESCE(NULLIF(?, ''), ifsc_code), is_deleted = 0, updated_at = ?
+                 full_name = ?,
+                 first_name = COALESCE(NULLIF(?, ''), first_name),
+                 last_name = COALESCE(NULLIF(?, ''), last_name),
+                 faculty_id = COALESCE(NULLIF(?, ''), faculty_id),
+                 department = COALESCE(NULLIF(?, ''), department),
+                 designation = COALESCE(NULLIF(?, ''), designation),
+                 date_of_birth = COALESCE(?, date_of_birth),
+                 date_of_joining = COALESCE(?, date_of_joining),
+                 gender = COALESCE(NULLIF(?, ''), gender),
+                 marital_status = COALESCE(NULLIF(?, ''), marital_status),
+                 mobile_number = COALESCE(NULLIF(?, ''), mobile_number),
+                 emergency_contact_number = COALESCE(NULLIF(?, ''), emergency_contact_number),
+                 personal_email = COALESCE(NULLIF(?, ''), personal_email),
+                 college_email = COALESCE(NULLIF(?, ''), college_email),
+                 torii_email = COALESCE(NULLIF(?, ''), torii_email),
+                 address = COALESCE(NULLIF(?, ''), address),
+                 employment_type = COALESCE(NULLIF(?, ''), employment_type),
+                 working_location = COALESCE(NULLIF(?, ''), working_location),
+                 previous_experience = COALESCE(NULLIF(?, ''), previous_experience),
+                 total_experience = COALESCE(NULLIF(?, ''), total_experience),
+                 employee_status = COALESCE(NULLIF(?, ''), employee_status),
+                 reporting_manager = COALESCE(NULLIF(?, ''), reporting_manager),
+                 ug_qualification = COALESCE(NULLIF(?, ''), ug_qualification),
+                 ug_university = COALESCE(NULLIF(?, ''), ug_university),
+                 ug_passing_year = COALESCE(NULLIF(?, ''), ug_passing_year),
+                 pg_qualification = COALESCE(NULLIF(?, ''), pg_qualification),
+                 pg_university = COALESCE(NULLIF(?, ''), pg_university),
+                 pg_passing_year = COALESCE(NULLIF(?, ''), pg_passing_year),
+                 additional_qualifications = COALESCE(NULLIF(?, ''), additional_qualifications),
+                 pan_number = COALESCE(NULLIF(?, ''), pan_number),
+                 aadhaar_number = COALESCE(NULLIF(?, ''), aadhaar_number),
+                 pf_nps_number = COALESCE(NULLIF(?, ''), pf_nps_number),
+                 bank_account_details = COALESCE(NULLIF(?, ''), bank_account_details),
+                 bank_name = COALESCE(NULLIF(?, ''), bank_name),
+                 bank_branch = COALESCE(NULLIF(?, ''), bank_branch),
+                 ifsc_code = COALESCE(NULLIF(?, ''), ifsc_code),
+                 salary_notes = COALESCE(NULLIF(?, ''), salary_notes),
+                 is_deleted = 0, deleted_at = NULL, is_archived = 0, archived_at = NULL, updated_at = ?
                WHERE id = ?`
             ).run(
-              fname, String(rowData.faculty_id || ""), String(rowData.department || ""), String(rowData.designation || ""),
-              dob, doj, String(rowData.gender || ""), String(rowData.marital_status || ""),
-              String(rowData.mobile_number || ""), String(rowData.emergency_contact_number || ""),
-              String(rowData.personal_email || ""), String(rowData.college_email || ""),
-              String(rowData.torii_email || ""), String(rowData.address || ""),
-              String(rowData.pan_number || ""), String(rowData.aadhaar_number || ""),
-              String(rowData.pf_nps_number || ""), String(rowData.bank_account_details || ""),
-              String(rowData.bank_name || ""), String(rowData.bank_branch || ""), String(rowData.ifsc_code || ""),
-              now, existing.id
+              fname, rawFirst, rawLast, cleanText(rowData.faculty_id), cleanText(rowData.department), cleanText(rowData.designation),
+              dob, doj, cleanText(rowData.gender), cleanText(rowData.marital_status),
+              cleanText(rowData.mobile_number), cleanText(rowData.emergency_contact_number),
+              cleanText(rowData.personal_email), cleanText(rowData.college_email),
+              cleanText(rowData.torii_email), cleanText(rowData.address),
+              cleanText(rowData.employment_type), cleanText(rowData.working_location),
+              cleanText(rowData.previous_experience), cleanText(rowData.total_experience),
+              empStatus, cleanText(rowData.reporting_manager),
+              cleanText(rowData.ug_qualification), cleanText(rowData.ug_university), cleanText(rowData.ug_passing_year),
+              cleanText(rowData.pg_qualification), cleanText(rowData.pg_university), cleanText(rowData.pg_passing_year),
+              cleanText(rowData.additional_qualifications),
+              cleanText(rowData.pan_number), cleanText(rowData.aadhaar_number),
+              cleanText(rowData.pf_nps_number), cleanText(rowData.bank_account_details),
+              cleanText(rowData.bank_name), cleanText(rowData.bank_branch), cleanText(rowData.ifsc_code),
+              cleanText(rowData.salary_notes), now, existing.id
             );
+            if (existing.is_deleted) {
+              db.prepare(
+                `UPDATE hr_recyclebinitem SET is_restored = 1, restored_at = ?, restored_by_id = ?
+                 WHERE module_key = 'employees' AND object_id = ? AND is_restored = 0 AND is_permanently_deleted = 0`
+              ).run(now, actor?.id ?? null, String(existing.id));
+            }
             importedHere += 1;
+            rowsUpdated += 1;
           } else {
             db.prepare(
-              `INSERT INTO hr_employee (employee_id, faculty_id, full_name, first_name, last_name, date_of_birth, gender, marital_status, mobile_number, emergency_contact_number, personal_email, college_email, torii_email, address, department, designation, date_of_joining, employment_type, working_location, reporting_manager, ug_qualification, ug_university, ug_passing_year, pg_qualification, pg_university, pg_passing_year, pan_number, aadhaar_number, pf_nps_number, bank_account_details, bank_name, bank_branch, ifsc_code, salary_notes, employee_status, is_archived, is_deleted, created_at, updated_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Active', 0, 0, ?, ?)`
+              `INSERT INTO hr_employee (
+                employee_id, faculty_id, full_name, first_name, last_name, date_of_birth, gender, marital_status,
+                mobile_number, emergency_contact_number, personal_email, college_email, torii_email, address,
+                department, designation, date_of_joining, employment_type, working_location, previous_experience, total_experience,
+                reporting_manager, ug_qualification, ug_university, ug_passing_year, pg_qualification, pg_university, pg_passing_year,
+                additional_qualifications, pan_number, aadhaar_number, pf_nps_number, bank_account_details, bank_name, bank_branch,
+                ifsc_code, salary_notes, employee_status, is_archived, is_deleted, created_at, updated_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)`
             ).run(
-              eid, String(rowData.faculty_id || ""), fname, String(rowData.first_name || ""), String(rowData.last_name || ""),
-              dob, String(rowData.gender || ""), String(rowData.marital_status || ""),
-              String(rowData.mobile_number || ""), String(rowData.emergency_contact_number || ""),
-              String(rowData.personal_email || ""), String(rowData.college_email || ""),
-              String(rowData.torii_email || ""), String(rowData.address || ""),
-              String(rowData.department || ""), String(rowData.designation || ""), doj,
-              String(rowData.employment_type || ""), String(rowData.working_location || ""), String(rowData.reporting_manager || ""),
-              String(rowData.ug_qualification || ""), String(rowData.ug_university || ""), String(rowData.ug_passing_year || ""),
-              String(rowData.pg_qualification || ""), String(rowData.pg_university || ""), String(rowData.pg_passing_year || ""),
-              String(rowData.pan_number || ""), String(rowData.aadhaar_number || ""), String(rowData.pf_nps_number || ""),
-              String(rowData.bank_account_details || ""), String(rowData.bank_name || ""), String(rowData.bank_branch || ""),
-              String(rowData.ifsc_code || ""), String(rowData.salary_notes || ""), now, now
+              eid, cleanText(rowData.faculty_id), fname, rawFirst, rawLast,
+              dob, cleanText(rowData.gender), cleanText(rowData.marital_status),
+              cleanText(rowData.mobile_number), cleanText(rowData.emergency_contact_number),
+              cleanText(rowData.personal_email), cleanText(rowData.college_email),
+              cleanText(rowData.torii_email), cleanText(rowData.address),
+              cleanText(rowData.department), cleanText(rowData.designation), doj,
+              cleanText(rowData.employment_type), cleanText(rowData.working_location),
+              cleanText(rowData.previous_experience), cleanText(rowData.total_experience),
+              cleanText(rowData.reporting_manager),
+              cleanText(rowData.ug_qualification), cleanText(rowData.ug_university), cleanText(rowData.ug_passing_year),
+              cleanText(rowData.pg_qualification), cleanText(rowData.pg_university), cleanText(rowData.pg_passing_year),
+              cleanText(rowData.additional_qualifications),
+              cleanText(rowData.pan_number), cleanText(rowData.aadhaar_number), cleanText(rowData.pf_nps_number),
+              cleanText(rowData.bank_account_details), cleanText(rowData.bank_name), cleanText(rowData.bank_branch),
+              cleanText(rowData.ifsc_code), cleanText(rowData.salary_notes), empStatus || "Active", now, now
             );
             importedHere += 1;
+            rowsAdded += 1;
           }
         } else if (importType === "resigned_employees") {
           let emp = findEmployee(eid, fname);
@@ -881,6 +1096,8 @@ export function executeStagedImport(
   logAudit(actor, "IMPORT", "ImportBatch", stageId, `Imported ${meta.original_name}: ${rowsImported} imported, ${rowsSkipped} skipped`);
   return {
     rows_imported: rowsImported,
+    rows_added: rowsAdded,
+    rows_updated: rowsUpdated,
     rows_skipped: rowsSkipped,
     warnings,
     messages: messagesLog,

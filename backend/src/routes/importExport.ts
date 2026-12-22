@@ -6,6 +6,7 @@ import {
   analyzeWorkbookBuffer,
   executeStagedImport,
   generateModuleTemplate,
+  reanalyzeStagedSheet,
 } from "../services/excelImport.js";
 import { exportMonthlyStatementExcelBuffer } from "../services/monthlyStatement.js";
 import { exportGenericExcelBuffer, exportGenericPdfBuffer, generateReportDataset } from "../services/reports.js";
@@ -48,6 +49,20 @@ router.post("/analyze", requireAdmin, upload.single("excel_file"), (req, res) =>
   const forcedType = req.body?.forced_type ? String(req.body.forced_type) : undefined;
   const meta = analyzeWorkbookBuffer(req.file.buffer, req.file.originalname, defaultYear, forcedType);
   res.json({ ...meta, sheet_type_choices: SHEET_TYPE_CHOICES });
+});
+
+router.post("/reanalyze-sheet", requireAdmin, (req, res) => {
+  const { stage_id, sheet_name, import_type } = req.body || {};
+  if (!stage_id || !sheet_name || !import_type) {
+    res.status(400).json({ error: "Missing stage_id, sheet_name, or import_type." });
+    return;
+  }
+  try {
+    const sheet = reanalyzeStagedSheet(String(stage_id), String(sheet_name), String(import_type));
+    res.json({ sheet });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || "Failed to re-analyze sheet." });
+  }
 });
 
 router.post("/execute", requireAdmin, (req, res) => {

@@ -6,6 +6,7 @@ import { ChevronDown, Eye, Filter, Pencil, Plus, Search, Trash2, UserCheck, User
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import { ConfirmActionModal } from "@/components/Modal";
+import { EmployeeExcelImportModal } from "@/components/EmployeeExcelImportModal";
 import { ModuleExcelTools } from "@/components/ModuleExcelTools";
 import { apiFetch } from "@/lib/api";
 import { fmtDate } from "@/lib/format";
@@ -26,8 +27,9 @@ export default function EmployeesListPage() {
   const [archived, setArchived] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filterRef = useRef<HTMLDivElement>(null);
-  const [msg, setMsg] = useState<{ type: "success" | "danger"; text: string } | null>(null);
+  const [msg, setMsg] = useState<{ type: "success" | "danger" | "warning"; text: string } | null>(null);
   const [confirmDel, setConfirmDel] = useState<{ open: boolean; id: number; name: string }>({ open: false, id: 0, name: "" });
+  const [uploadOpen, setUploadOpen] = useState(false);
 
   const load = useCallback(async () => {
     const params = new URLSearchParams();
@@ -206,6 +208,7 @@ export default function EmployeesListPage() {
             combined
             moduleKey="employees"
             exportQuery={`q=${encodeURIComponent(q)}&department=${encodeURIComponent(department)}`}
+            onUploadExcel={() => setUploadOpen(true)}
           />
 
           {/* Add Employee Button */}
@@ -311,6 +314,28 @@ export default function EmployeesListPage() {
         confirmLabel="Move to Recycle Bin"
         onConfirm={() => void handleDelete()}
         onCancel={() => setConfirmDel({ open: false, id: 0, name: "" })}
+      />
+
+      <EmployeeExcelImportModal
+        open={uploadOpen}
+        onClose={() => setUploadOpen(false)}
+        onImported={(res) => {
+          setUploadOpen(false);
+          const imported = res?.rows_imported || 0;
+          const added = res?.rows_added ?? imported;
+          const updated = res?.rows_updated ?? 0;
+          const skipped = res?.rows_skipped || 0;
+          const warnNote = (res?.warnings || [])[0] ? ` Note: ${res.warnings[0]}` : "";
+          setMsg({
+            type: imported > 0 ? "success" : "warning",
+            text:
+              imported > 0
+                ? `Imported ${imported} employee(s) (${added} added, ${updated} updated)${skipped ? `, ${skipped} skipped` : ""}.${warnNote}`
+                : `No new employees imported (${skipped} row(s) skipped).${warnNote}`,
+          });
+          void refreshAuth();
+          void load();
+        }}
       />
     </AppShell>
   );
