@@ -90,6 +90,10 @@ export default function ReportsHubPage() {
               </tbody>
             </table>
           </div>
+          <div className="no-print" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 14 }}>
+            <a href={`/api/reports/hub?${queryParams()}&fmt=excel`} className="btn btn-primary btn-sm">Download Excel</a>
+            <a href={`/api/reports/hub?${queryParams()}&fmt=pdf`} className="btn btn-navy btn-sm">Download PDF</a>
+          </div>
         </div>
       )}
     </AppShell>

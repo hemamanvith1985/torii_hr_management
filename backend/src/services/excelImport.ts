@@ -40,42 +40,53 @@ export const TARGET_FIELD_OPTIONS: Record<string, Array<{ value: string; label: 
     { value: "", label: "-- Ignore --" },
     { value: "employee_id", label: "Employee ID" },
     { value: "faculty_id", label: "Faculty ID" },
-    { value: "full_name", label: "Employee Full Name" },
+    { value: "full_name", label: "Staff Full Name" },
+    { value: "title", label: "Title" },
     { value: "first_name", label: "First Name" },
-    { value: "last_name", label: "Last Name" },
+    { value: "last_name", label: "Surname" },
     { value: "designation", label: "Designation" },
-    { value: "department", label: "Department" },
+    { value: "department", label: "Department Name" },
     { value: "date_of_birth", label: "Date of Birth" },
     { value: "date_of_joining", label: "Date of Joining" },
+    { value: "father_name", label: "Father Name" },
     { value: "gender", label: "Gender" },
-    { value: "marital_status", label: "Marital Status" },
-    { value: "mobile_number", label: "Mobile Number" },
-    { value: "emergency_contact_number", label: "Emergency Contact" },
-    { value: "personal_email", label: "Personal Email" },
-    { value: "college_email", label: "College Email" },
-    { value: "torii_email", label: "Torii Email" },
-    { value: "address", label: "Address" },
-    { value: "employment_type", label: "Employment Type" },
-    { value: "working_location", label: "Working Location" },
+    { value: "religion", label: "Religion" },
+    { value: "caste", label: "Caste" },
+    { value: "category", label: "Category" },
+    { value: "pg_stream", label: "PG Stream" },
+    { value: "pg_qualification", label: "PG Course" },
+    { value: "pg_university", label: "PG University" },
+    { value: "pg_passing_year", label: "PG Year of Passing" },
+    { value: "ug_stream", label: "UG Stream" },
+    { value: "ug_qualification", label: "UG Course/Branch/Combination" },
+    { value: "ug_university", label: "UG University" },
+    { value: "ug_passing_year", label: "UG Year of Passing" },
+    { value: "additional_qualifications", label: "Others" },
+    { value: "teaching_experience_years", label: "Teaching Experience (Years)" },
+    { value: "industry_experience_years", label: "Industry Experience (Years)" },
+    { value: "research_experience_years", label: "Research Experience (Years)" },
+    { value: "other_experience_years", label: "Any Other Experience (Years)" },
     { value: "previous_experience", label: "Previous Experience" },
     { value: "total_experience", label: "Total Experience" },
+    { value: "mobile_number", label: "Mobile Number" },
+    { value: "emergency_contact_number", label: "Emergency Contact" },
+    { value: "college_email", label: "E-Mail (NCET Mail ID)" },
+    { value: "personal_email", label: "E-Mail (Gmail ID)" },
+    { value: "torii_email", label: "E-Mail (Torii Mail ID)" },
+    { value: "address", label: "Address" },
+    { value: "pan_number", label: "PAN Number" },
+    { value: "pf_nps_number", label: "Latest PF/NPS Number" },
+    { value: "aadhaar_number", label: "Aadhaar Number" },
+    { value: "linkedin_url", label: "LinkedIn Profile Link" },
+    { value: "salary_notes", label: "Pay Scale" },
+    { value: "bank_account_details", label: "Bank A/C Number" },
+    { value: "bank_name", label: "Bank Name" },
+    { value: "bank_branch", label: "Bank Branch Name" },
+    { value: "ifsc_code", label: "IFSC Code" },
+    { value: "employment_type", label: "Employment Type" },
+    { value: "working_location", label: "Working Location" },
     { value: "employee_status", label: "Employee Status" },
     { value: "reporting_manager", label: "Reporting Manager" },
-    { value: "ug_qualification", label: "UG Qualification" },
-    { value: "ug_university", label: "UG University" },
-    { value: "ug_passing_year", label: "UG Passing Year" },
-    { value: "pg_qualification", label: "PG Qualification" },
-    { value: "pg_university", label: "PG University" },
-    { value: "pg_passing_year", label: "PG Passing Year" },
-    { value: "additional_qualifications", label: "Additional Qualifications" },
-    { value: "pan_number", label: "PAN Number" },
-    { value: "pf_nps_number", label: "PF/NPS Number" },
-    { value: "aadhaar_number", label: "Aadhaar Number" },
-    { value: "salary_notes", label: "Pay Scale / Salary Note" },
-    { value: "bank_account_details", label: "Bank Account Number" },
-    { value: "bank_name", label: "Bank Name" },
-    { value: "bank_branch", label: "Bank Branch" },
-    { value: "ifsc_code", label: "IFSC Code" },
   ],
   resigned_employees: [
     { value: "", label: "-- Ignore --" },
@@ -360,7 +371,7 @@ function autoMapColumns(headers: string[], sheetType: string): Record<string, st
       return;
     }
     if (sheetType === "employee_master") {
-      if (hl === "sl.no" || hl === "sl no" || hl === "s.no" || hl === "sno" || hl === "sr.no" || hl === "sr no") mapping[colKey] = "";
+      if (hl === "sl.no" || hl === "sl. no." || hl === "sl no" || hl === "s.no" || hl === "sno" || hl === "sr.no" || hl === "sr no") mapping[colKey] = "";
       else if (hl.includes("faculty id")) mapping[colKey] = "faculty_id";
       else if (
         hl.includes("employee id") ||
@@ -384,20 +395,30 @@ function autoMapColumns(headers: string[], sheetType: string): Record<string, st
         hl === "name"
       ) {
         mapping[colKey] = "full_name";
-      } else if (hl.includes("first name")) mapping[colKey] = "first_name";
+      } else if (hl === "title") mapping[colKey] = "title";
+      else if (hl.includes("first name")) mapping[colKey] = "first_name";
       else if (hl.includes("surname") || hl.includes("last name")) mapping[colKey] = "last_name";
       else if (hl.includes("designation") || hl === "role" || hl === "position") mapping[colKey] = "designation";
       else if (hl.includes("department") || hl === "dept") mapping[colKey] = "department";
       else if (hl.includes("date of birth") || hl.includes("birth date") || hl === "dob") mapping[colKey] = "date_of_birth";
       else if (hl.includes("date of joining") || hl.includes("joining date") || hl === "doj") mapping[colKey] = "date_of_joining";
+      else if (hl.includes("father")) mapping[colKey] = "father_name";
       else if (hl.includes("gender") || hl === "sex") mapping[colKey] = "gender";
+      else if (hl.includes("religion")) mapping[colKey] = "religion";
+      else if (hl === "caste" || hl.includes("caste")) mapping[colKey] = "caste";
+      else if (hl === "category" || hl.includes("category")) mapping[colKey] = "category";
       else if (hl.includes("marital")) mapping[colKey] = "marital_status";
+      else if (hl.includes("teaching experience")) mapping[colKey] = "teaching_experience_years";
+      else if (hl.includes("industry experience")) mapping[colKey] = "industry_experience_years";
+      else if (hl.includes("research experience")) mapping[colKey] = "research_experience_years";
+      else if (hl.includes("any other experience") || hl.includes("other experience")) mapping[colKey] = "other_experience_years";
       else if (hl.includes("emergency")) mapping[colKey] = "emergency_contact_number";
       else if (hl.includes("mobile") || hl.includes("phone") || hl.includes("contact")) mapping[colKey] = "mobile_number";
       else if (hl.includes("ncet") || hl.includes("college")) mapping[colKey] = "college_email";
       else if (hl.includes("torii")) mapping[colKey] = "torii_email";
-      else if (hl.includes("personal") && hl.includes("mail")) mapping[colKey] = "personal_email";
+      else if (hl.includes("gmail") || (hl.includes("personal") && hl.includes("mail"))) mapping[colKey] = "personal_email";
       else if (hl.includes("email") || hl.includes("e-mail") || hl.includes("mail")) mapping[colKey] = "personal_email";
+      else if (hl.includes("linkedin")) mapping[colKey] = "linkedin_url";
       else if (hl.includes("address")) mapping[colKey] = "address";
       else if (hl.includes("previous") && hl.includes("exp")) mapping[colKey] = "previous_experience";
       else if ((hl.includes("total") && hl.includes("exp")) || hl === "experience") mapping[colKey] = "total_experience";
@@ -410,13 +431,15 @@ function autoMapColumns(headers: string[], sheetType: string): Record<string, st
       else if (hl.includes("bank name")) mapping[colKey] = "bank_name";
       else if (hl.includes("branch")) mapping[colKey] = "bank_branch";
       else if (hl.includes("ifsc")) mapping[colKey] = "ifsc_code";
-      else if (hl.includes("additional") && hl.includes("qual")) mapping[colKey] = "additional_qualifications";
+      else if (hl.includes("pg stream")) mapping[colKey] = "pg_stream";
       else if (hl.includes("pg course") || hl.includes("pg qualification")) mapping[colKey] = "pg_qualification";
       else if (hl.includes("pg university")) mapping[colKey] = "pg_university";
       else if (hl.includes("pg year") || hl.includes("pg passing")) mapping[colKey] = "pg_passing_year";
+      else if (hl.includes("ug stream")) mapping[colKey] = "ug_stream";
       else if (hl.includes("ug course") || hl.includes("ug qualification")) mapping[colKey] = "ug_qualification";
       else if (hl.includes("ug university")) mapping[colKey] = "ug_university";
       else if (hl.includes("ug year") || hl.includes("ug passing")) mapping[colKey] = "ug_passing_year";
+      else if (hl === "others" || (hl.includes("additional") && hl.includes("qual"))) mapping[colKey] = "additional_qualifications";
       else if (hl.includes("location")) mapping[colKey] = "working_location";
       else if (hl.includes("employment type")) mapping[colKey] = "employment_type";
       else if (hl.includes("manager")) mapping[colKey] = "reporting_manager";
@@ -603,11 +626,11 @@ function buildSheetMeta(
 
   if (sheetType === "employee_master") {
     const mappedVals = new Set(Object.values(mapping).filter(Boolean));
-    if (!mappedVals.has("employee_id")) {
-      warnings.push("No column is mapped to 'Employee ID'. Please select Employee ID in the column mapping dropdown before importing.");
+    if (!mappedVals.has("employee_id") && !mappedVals.has("faculty_id")) {
+      warnings.push("No column is mapped to 'Employee ID' or 'Faculty ID'. Please map one before importing.");
     }
     if (!mappedVals.has("full_name") && !mappedVals.has("first_name")) {
-      warnings.push("No column is mapped to 'Employee Full Name'. Please map the Name column before importing.");
+      warnings.push("No column is mapped to 'Staff Full Name'. Please map the Name column before importing.");
     }
   }
   if (missingIds > 0) warnings.push(`${missingIds} row(s) are missing Employee ID.`);
@@ -731,14 +754,14 @@ export function executeStagedImport(
 
   const overrideMap = new Map(sheetOverrides.map((s) => [s.sheet_name, s]));
 
-  const findEmployee = (eid: string, fullName: string) => {
+      const findEmployee = (eid: string, fullName: string) => {
     if (eid) {
-      const byExact = db.prepare("SELECT * FROM hr_employee WHERE is_deleted = 0 AND employee_id = ?").get(eid) as Record<string, any> | undefined;
+      const byExact = db.prepare("SELECT * FROM hr_employee WHERE is_deleted = 0 AND (employee_id = ? OR faculty_id = ?)").get(eid, eid) as Record<string, any> | undefined;
       if (byExact) return byExact;
       const trimmed = eid.replace(/^0+/, "");
       if (trimmed) {
         const all = db.prepare("SELECT * FROM hr_employee WHERE is_deleted = 0").all() as Array<Record<string, any>>;
-        const hit = all.find((e) => e.employee_id.replace(/^0+/, "") === trimmed);
+        const hit = all.find((e) => e.employee_id.replace(/^0+/, "") === trimmed || String(e.faculty_id || "").replace(/^0+/, "") === trimmed);
         if (hit) return hit;
       }
     }
@@ -753,11 +776,16 @@ export function executeStagedImport(
   const insertEmployeeRecord = (params: {
     eid: string;
     fname: string;
+    title?: string;
     first?: string;
     last?: string;
     facultyId?: string;
     dob?: string | null;
     gender?: string;
+    fatherName?: string;
+    religion?: string;
+    caste?: string;
+    category?: string;
     maritalStatus?: string;
     mobile?: string;
     emergency?: string;
@@ -765,6 +793,7 @@ export function executeStagedImport(
     collegeEmail?: string;
     toriiEmail?: string;
     address?: string;
+    linkedinUrl?: string;
     department?: string;
     designation?: string;
     doj?: string | null;
@@ -772,10 +801,16 @@ export function executeStagedImport(
     workingLocation?: string;
     prevExp?: string;
     totalExp?: string;
+    teachingExp?: string;
+    industryExp?: string;
+    researchExp?: string;
+    otherExp?: string;
     reportingManager?: string;
+    ugStream?: string;
     ugQual?: string;
     ugUniv?: string;
     ugYear?: string;
+    pgStream?: string;
     pgQual?: string;
     pgUniv?: string;
     pgYear?: string;
@@ -793,24 +828,29 @@ export function executeStagedImport(
     const info = db
       .prepare(
         `INSERT INTO hr_employee (
-          employee_id, faculty_id, full_name, first_name, last_name, date_of_birth, gender, marital_status,
-          mobile_number, emergency_contact_number, personal_email, college_email, torii_email, address, photo_filename,
-          department, designation, date_of_joining, employment_type, working_location, previous_experience, total_experience,
-          reporting_manager, ug_qualification, ug_university, ug_passing_year, pg_qualification, pg_university, pg_passing_year,
-          additional_qualifications, pan_number, aadhaar_number, pf_nps_number, bank_account_details, bank_name, bank_branch,
+          employee_id, faculty_id, full_name, title, first_name, last_name, date_of_birth, gender,
+          father_name, religion, caste, category, marital_status,
+          mobile_number, emergency_contact_number, personal_email, college_email, torii_email, address, linkedin_url, photo_filename,
+          department, designation, date_of_joining, employment_type, working_location,
+          previous_experience, total_experience, teaching_experience_years, industry_experience_years, research_experience_years, other_experience_years,
+          reporting_manager, ug_stream, ug_qualification, ug_university, ug_passing_year,
+          pg_stream, pg_qualification, pg_university, pg_passing_year, additional_qualifications,
+          pan_number, aadhaar_number, pf_nps_number, bank_account_details, bank_name, bank_branch,
           ifsc_code, salary_notes, employee_status, is_archived, is_deleted, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)`
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)`
       )
       .run(
-        params.eid, params.facultyId || "", params.fname, params.first || "", params.last || "",
-        params.dob ?? null, params.gender || "", params.maritalStatus || "",
+        params.eid, params.facultyId || "", params.fname, params.title || "", params.first || "", params.last || "",
+        params.dob ?? null, params.gender || "",
+        params.fatherName || "", params.religion || "", params.caste || "", params.category || "", params.maritalStatus || "",
         params.mobile || "", params.emergency || "",
-        params.personalEmail || "", params.collegeEmail || "", params.toriiEmail || "", params.address || "",
+        params.personalEmail || "", params.collegeEmail || "", params.toriiEmail || "", params.address || "", params.linkedinUrl || "",
         params.department || "", params.designation || "", params.doj ?? null,
-        params.employmentType || "", params.workingLocation || "", params.prevExp || "", params.totalExp || "",
+        params.employmentType || "", params.workingLocation || "",
+        params.prevExp || "", params.totalExp || "", params.teachingExp || "", params.industryExp || "", params.researchExp || "", params.otherExp || "",
         params.reportingManager || "",
-        params.ugQual || "", params.ugUniv || "", params.ugYear || "",
-        params.pgQual || "", params.pgUniv || "", params.pgYear || "",
+        params.ugStream || "", params.ugQual || "", params.ugUniv || "", params.ugYear || "",
+        params.pgStream || "", params.pgQual || "", params.pgUniv || "", params.pgYear || "",
         params.addQual || "", params.pan || "", params.aadhaar || "", params.pfNps || "",
         params.bankAcc || "", params.bankName || "", params.bankBranch || "",
         params.ifsc || "", params.salaryNotes || "", params.status || "Active", now, now
@@ -846,7 +886,7 @@ export function executeStagedImport(
         }
         if (!hasAny) continue;
 
-        const eid = cleanText(rowData.employee_id);
+        const eid = cleanText(rowData.employee_id) || cleanText(rowData.faculty_id);
         const rawFullName = cleanText(rowData.full_name);
         const rawFirst = cleanText(rowData.first_name);
         const rawLast = cleanText(rowData.last_name);
@@ -877,6 +917,7 @@ export function executeStagedImport(
             db.prepare(
               `UPDATE hr_employee SET
                  full_name = ?,
+                 title = COALESCE(NULLIF(?, ''), title),
                  first_name = COALESCE(NULLIF(?, ''), first_name),
                  last_name = COALESCE(NULLIF(?, ''), last_name),
                  faculty_id = COALESCE(NULLIF(?, ''), faculty_id),
@@ -885,6 +926,10 @@ export function executeStagedImport(
                  date_of_birth = COALESCE(?, date_of_birth),
                  date_of_joining = COALESCE(?, date_of_joining),
                  gender = COALESCE(NULLIF(?, ''), gender),
+                 father_name = COALESCE(NULLIF(?, ''), father_name),
+                 religion = COALESCE(NULLIF(?, ''), religion),
+                 caste = COALESCE(NULLIF(?, ''), caste),
+                 category = COALESCE(NULLIF(?, ''), category),
                  marital_status = COALESCE(NULLIF(?, ''), marital_status),
                  mobile_number = COALESCE(NULLIF(?, ''), mobile_number),
                  emergency_contact_number = COALESCE(NULLIF(?, ''), emergency_contact_number),
@@ -892,15 +937,22 @@ export function executeStagedImport(
                  college_email = COALESCE(NULLIF(?, ''), college_email),
                  torii_email = COALESCE(NULLIF(?, ''), torii_email),
                  address = COALESCE(NULLIF(?, ''), address),
+                 linkedin_url = COALESCE(NULLIF(?, ''), linkedin_url),
                  employment_type = COALESCE(NULLIF(?, ''), employment_type),
                  working_location = COALESCE(NULLIF(?, ''), working_location),
                  previous_experience = COALESCE(NULLIF(?, ''), previous_experience),
                  total_experience = COALESCE(NULLIF(?, ''), total_experience),
+                 teaching_experience_years = COALESCE(NULLIF(?, ''), teaching_experience_years),
+                 industry_experience_years = COALESCE(NULLIF(?, ''), industry_experience_years),
+                 research_experience_years = COALESCE(NULLIF(?, ''), research_experience_years),
+                 other_experience_years = COALESCE(NULLIF(?, ''), other_experience_years),
                  employee_status = COALESCE(NULLIF(?, ''), employee_status),
                  reporting_manager = COALESCE(NULLIF(?, ''), reporting_manager),
+                 ug_stream = COALESCE(NULLIF(?, ''), ug_stream),
                  ug_qualification = COALESCE(NULLIF(?, ''), ug_qualification),
                  ug_university = COALESCE(NULLIF(?, ''), ug_university),
                  ug_passing_year = COALESCE(NULLIF(?, ''), ug_passing_year),
+                 pg_stream = COALESCE(NULLIF(?, ''), pg_stream),
                  pg_qualification = COALESCE(NULLIF(?, ''), pg_qualification),
                  pg_university = COALESCE(NULLIF(?, ''), pg_university),
                  pg_passing_year = COALESCE(NULLIF(?, ''), pg_passing_year),
@@ -916,16 +968,17 @@ export function executeStagedImport(
                  is_deleted = 0, deleted_at = NULL, is_archived = 0, archived_at = NULL, updated_at = ?
                WHERE id = ?`
             ).run(
-              fname, rawFirst, rawLast, cleanText(rowData.faculty_id), cleanText(rowData.department), cleanText(rowData.designation),
-              dob, doj, cleanText(rowData.gender), cleanText(rowData.marital_status),
+              fname, cleanText(rowData.title), rawFirst, rawLast, cleanText(rowData.faculty_id), cleanText(rowData.department), cleanText(rowData.designation),
+              dob, doj, cleanText(rowData.gender), cleanText(rowData.father_name), cleanText(rowData.religion), cleanText(rowData.caste), cleanText(rowData.category), cleanText(rowData.marital_status),
               cleanText(rowData.mobile_number), cleanText(rowData.emergency_contact_number),
               cleanText(rowData.personal_email), cleanText(rowData.college_email),
-              cleanText(rowData.torii_email), cleanText(rowData.address),
+              cleanText(rowData.torii_email), cleanText(rowData.address), cleanText(rowData.linkedin_url),
               cleanText(rowData.employment_type), cleanText(rowData.working_location),
               cleanText(rowData.previous_experience), cleanText(rowData.total_experience),
+              cleanText(rowData.teaching_experience_years), cleanText(rowData.industry_experience_years), cleanText(rowData.research_experience_years), cleanText(rowData.other_experience_years),
               empStatus, cleanText(rowData.reporting_manager),
-              cleanText(rowData.ug_qualification), cleanText(rowData.ug_university), cleanText(rowData.ug_passing_year),
-              cleanText(rowData.pg_qualification), cleanText(rowData.pg_university), cleanText(rowData.pg_passing_year),
+              cleanText(rowData.ug_stream), cleanText(rowData.ug_qualification), cleanText(rowData.ug_university), cleanText(rowData.ug_passing_year),
+              cleanText(rowData.pg_stream), cleanText(rowData.pg_qualification), cleanText(rowData.pg_university), cleanText(rowData.pg_passing_year),
               cleanText(rowData.additional_qualifications),
               cleanText(rowData.pan_number), cleanText(rowData.aadhaar_number),
               cleanText(rowData.pf_nps_number), cleanText(rowData.bank_account_details),
@@ -945,10 +998,15 @@ export function executeStagedImport(
               eid,
               facultyId: cleanText(rowData.faculty_id),
               fname,
+              title: cleanText(rowData.title),
               first: rawFirst,
               last: rawLast,
               dob,
               gender: cleanText(rowData.gender),
+              fatherName: cleanText(rowData.father_name),
+              religion: cleanText(rowData.religion),
+              caste: cleanText(rowData.caste),
+              category: cleanText(rowData.category),
               maritalStatus: cleanText(rowData.marital_status),
               mobile: cleanText(rowData.mobile_number),
               emergency: cleanText(rowData.emergency_contact_number),
@@ -956,6 +1014,7 @@ export function executeStagedImport(
               collegeEmail: cleanText(rowData.college_email),
               toriiEmail: cleanText(rowData.torii_email),
               address: cleanText(rowData.address),
+              linkedinUrl: cleanText(rowData.linkedin_url),
               department: cleanText(rowData.department),
               designation: cleanText(rowData.designation),
               doj,
@@ -963,10 +1022,16 @@ export function executeStagedImport(
               workingLocation: cleanText(rowData.working_location),
               prevExp: cleanText(rowData.previous_experience),
               totalExp: cleanText(rowData.total_experience),
+              teachingExp: cleanText(rowData.teaching_experience_years),
+              industryExp: cleanText(rowData.industry_experience_years),
+              researchExp: cleanText(rowData.research_experience_years),
+              otherExp: cleanText(rowData.other_experience_years),
               reportingManager: cleanText(rowData.reporting_manager),
+              ugStream: cleanText(rowData.ug_stream),
               ugQual: cleanText(rowData.ug_qualification),
               ugUniv: cleanText(rowData.ug_university),
               ugYear: cleanText(rowData.ug_passing_year),
+              pgStream: cleanText(rowData.pg_stream),
               pgQual: cleanText(rowData.pg_qualification),
               pgUniv: cleanText(rowData.pg_university),
               pgYear: cleanText(rowData.pg_passing_year),
@@ -1194,8 +1259,26 @@ export function generateModuleTemplate(moduleKey: string): { title: string; head
     case "employees":
       return {
         title: "Employee Import Template",
-        headers: ["Employee ID", "Faculty ID", "Staff Full Name", "Department", "Designation", "Date of Joining", "Date of Birth", "Gender", "Mobile Number", "Torii Email"],
-        rows: [["001", "FAC001", "Aarav Mehta", "Engineering", "Senior Faculty", "01 January 2025", "15 May 1994", "Male", "9876543210", "aarav@toriiminds.com"]],
+        headers: [
+          "Sl. No.", "Faculty ID", "Staff Full Name", "Title", "First Name", "Surname",
+          "Designation", "Department Name", "Date of Birth", "Date of Joining", "Father Name", "Gender",
+          "Religion", "Caste", "Category", "PG Stream", "PG Course", "PG University", "PG Year of Passing",
+          "UG Stream", "UG Course/Branch/Combination", "UG University", "UG Year of Passing", "Others",
+          "Teaching Experience as Lecturer/Assistant Professor (Years)", "Industry Experience (Years)",
+          "Research Experience (Years)", "Any Other Experience (Years)", "Mobile Number",
+          "E-Mail (NCET Mail ID)", "E-Mail (Gmail ID)", "E-Mail (Torii Mail ID)", "Address",
+          "PAN Number", "Latest PF/NPS Number", "Aadhaar Number", "LinkedIn Profile Link",
+          "Pay Scale", "Bank A/C Number", "Bank Name", "Bank Branch Name", "IFSC Code",
+        ],
+        rows: [[
+          "1", "FAC001", "Aarav Mehta", "Mr.", "Aarav", "Mehta",
+          "Senior Faculty", "TORII", "15 May 1994", "01 January 2025", "Suresh Mehta", "Male",
+          "", "", "", "Engineering", "M.Tech", "VTU", "2018",
+          "Engineering", "B.E. CSE", "VTU", "2016", "",
+          "5", "2", "1", "0", "9876543210",
+          "aarav@ncetmail.com", "aarav.mehta@gmail.com", "aarav@toriiminds.com", "Chikkaballapur",
+          "", "", "", "", "50000", "", "", "", "",
+        ]],
       };
     case "daily_attendance":
       return {

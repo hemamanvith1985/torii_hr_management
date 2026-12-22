@@ -13,6 +13,8 @@ type ProfileTab =
   | "personal"
   | "employment"
   | "education"
+  | "experience"
+  | "contact"
   | "confidential"
   | "attendance"
   | "leaves"
@@ -73,15 +75,17 @@ export default function EmployeeDetailPage() {
   };
 
   const tabs: Array<{ key: ProfileTab; label: string; adminOnly?: boolean }> = [
-    { key: "personal", label: "Personal Information" },
-    { key: "employment", label: "Employment Information" },
+    { key: "personal", label: "Personal Details" },
+    { key: "employment", label: "Employment Details" },
     { key: "education", label: "Education" },
-    { key: "confidential", label: "Confidential Information", adminOnly: true },
+    { key: "experience", label: "Experience" },
+    { key: "contact", label: "Contact Details" },
+    { key: "confidential", label: "Confidential & Bank Details", adminOnly: true },
     { key: "attendance", label: "Attendance History" },
     { key: "leaves", label: "Leave History" },
     { key: "documents", label: "Documents" },
     { key: "salary", label: "Salary History", adminOnly: true },
-    { key: "timeline", label: "Employment Timeline" },
+    { key: "timeline", label: "Timeline" },
   ];
 
   const timelineEvents: Array<{ date: string; title: string; detail: string; badge: string }> = [];
@@ -98,7 +102,7 @@ export default function EmployeeDetailPage() {
       const annivIso = `${firstAnniv.getFullYear()}-${String(firstAnniv.getMonth() + 1).padStart(2, "0")}-${String(firstAnniv.getDate()).padStart(2, "0")}`;
       timelineEvents.push({
         date: annivIso,
-        title: "First Service Anniversary (Annual 12 CL Eligible)",
+        title: "First Service Anniversary (Annual 12 CL Date)",
         detail: "1 Year milestone",
         badge: "Anniversary",
       });
@@ -147,9 +151,9 @@ export default function EmployeeDetailPage() {
             <div className="profile-photo-placeholder">{emp.full_name?.[0] || "E"}</div>
           )}
           <div>
-            <h2 style={{ margin: 0 }}>{emp.full_name}</h2>
+            <h2 style={{ margin: 0 }}>{emp.title ? `${emp.title} ` : ""}{emp.full_name}</h2>
             <div style={{ color: "var(--muted-text)", fontSize: 13.5, marginTop: 4 }}>
-              ID: <strong>{emp.employee_id}</strong> {emp.faculty_id ? `• Faculty ID: ${emp.faculty_id}` : ""} • {emp.department || "—"} • {emp.designation || "—"} • Tenure: <strong>{employmentDuration}</strong>
+              Faculty ID: <strong>{emp.faculty_id || emp.employee_id}</strong> • {emp.department || "—"} • {emp.designation || "—"} • Tenure: <strong>{employmentDuration}</strong>
             </div>
             <div style={{ marginTop: 8, display: "flex", gap: 8, flexWrap: "wrap" }}>
               <span className={`badge ${emp.employee_status === "Active" ? "badge-green" : "badge-red"}`}>{emp.employee_status}</span>
@@ -182,55 +186,63 @@ export default function EmployeeDetailPage() {
 
         {tab === "personal" && (
           <div className="torii-view-grid">
-            <div className="torii-view-item"><div className="torii-view-label">Full Name</div><div className="torii-view-val">{emp.full_name}</div></div>
-            <div className="torii-view-item"><div className="torii-view-label">First / Last Name</div><div className="torii-view-val">{emp.first_name || "—"} / {emp.last_name || "—"}</div></div>
+            <div className="torii-view-item"><div className="torii-view-label">Staff Full Name</div><div className="torii-view-val">{emp.full_name}</div></div>
+            <div className="torii-view-item"><div className="torii-view-label">Title / First Name / Surname</div><div className="torii-view-val">{emp.title || "—"} / {emp.first_name || "—"} / {emp.last_name || "—"}</div></div>
             <div className="torii-view-item"><div className="torii-view-label">Date of Birth</div><div className="torii-view-val">{fmtDate(emp.date_of_birth)}</div></div>
             <div className="torii-view-item"><div className="torii-view-label">Gender / Marital Status</div><div className="torii-view-val">{emp.gender || "—"} / {emp.marital_status || "—"}</div></div>
-            <div className="torii-view-item"><div className="torii-view-label">Mobile Number</div><div className="torii-view-val">{emp.mobile_number || "—"}</div></div>
-            <div className="torii-view-item"><div className="torii-view-label">Emergency Contact</div><div className="torii-view-val">{emp.emergency_contact_number || "—"}</div></div>
-            <div className="torii-view-item"><div className="torii-view-label">Torii Email</div><div className="torii-view-val">{emp.torii_email || "—"}</div></div>
-            <div className="torii-view-item"><div className="torii-view-label">College / Personal Email</div><div className="torii-view-val">{emp.college_email || "—"} / {emp.personal_email || "—"}</div></div>
-            <div className="torii-view-item" style={{ gridColumn: "1 / -1" }}><div className="torii-view-label">Address</div><div className="torii-view-val">{emp.address || "—"}</div></div>
+            <div className="torii-view-item"><div className="torii-view-label">Father Name</div><div className="torii-view-val">{emp.father_name || "—"}</div></div>
+            <div className="torii-view-item"><div className="torii-view-label">Religion / Caste / Category</div><div className="torii-view-val">{emp.religion || "—"} / {emp.caste || "—"} / {emp.category || "—"}</div></div>
           </div>
         )}
 
         {tab === "employment" && (
           <div className="torii-view-grid">
-            <div className="torii-view-item"><div className="torii-view-label">Employee ID</div><div className="torii-view-val">{emp.employee_id}</div></div>
+            <div className="torii-view-item"><div className="torii-view-label">Internal Employee ID</div><div className="torii-view-val">{emp.employee_id}</div></div>
             <div className="torii-view-item"><div className="torii-view-label">Faculty ID</div><div className="torii-view-val">{emp.faculty_id || "—"}</div></div>
-            <div className="torii-view-item"><div className="torii-view-label">Department</div><div className="torii-view-val">{emp.department || "—"}</div></div>
+            <div className="torii-view-item"><div className="torii-view-label">Department Name</div><div className="torii-view-val">{emp.department || "—"}</div></div>
             <div className="torii-view-item"><div className="torii-view-label">Designation</div><div className="torii-view-val">{emp.designation || "—"}</div></div>
-            <div className="torii-view-item"><div className="torii-view-label">Employment Type</div><div className="torii-view-val">{emp.employment_type || "—"}</div></div>
             <div className="torii-view-item"><div className="torii-view-label">Date of Joining</div><div className="torii-view-val">{fmtDate(emp.date_of_joining)}</div></div>
-            <div className="torii-view-item"><div className="torii-view-label">Working Location</div><div className="torii-view-val">{emp.working_location || "—"}</div></div>
-            <div className="torii-view-item"><div className="torii-view-label">Reporting Manager</div><div className="torii-view-val">{emp.reporting_manager || "—"}</div></div>
-            <div className="torii-view-item"><div className="torii-view-label">Previous Experience</div><div className="torii-view-val">{emp.previous_experience || "—"}</div></div>
-            <div className="torii-view-item"><div className="torii-view-label">Total Experience (Computed Tenure)</div><div className="torii-view-val">{emp.total_experience || employmentDuration}</div></div>
             <div className="torii-view-item"><div className="torii-view-label">Status</div><div className="torii-view-val">{emp.employee_status}</div></div>
+            <div className="torii-view-item"><div className="torii-view-label">Employment Type / Location</div><div className="torii-view-val">{emp.employment_type || "—"} / {emp.working_location || "—"}</div></div>
+            <div className="torii-view-item"><div className="torii-view-label">Reporting Manager</div><div className="torii-view-val">{emp.reporting_manager || "—"}</div></div>
           </div>
         )}
 
         {tab === "education" && (
           <div className="torii-view-grid">
-            <div className="torii-view-item"><div className="torii-view-label">UG Qualification</div><div className="torii-view-val">{emp.ug_qualification || "—"}</div></div>
-            <div className="torii-view-item"><div className="torii-view-label">UG University / Passing Year</div><div className="torii-view-val">{emp.ug_university || "—"} ({emp.ug_passing_year || "—"})</div></div>
-            <div className="torii-view-item"><div className="torii-view-label">PG Qualification</div><div className="torii-view-val">{emp.pg_qualification || "—"}</div></div>
-            <div className="torii-view-item"><div className="torii-view-label">PG University / Passing Year</div><div className="torii-view-val">{emp.pg_university || "—"} ({emp.pg_passing_year || "—"})</div></div>
-            <div className="torii-view-item" style={{ gridColumn: "1 / -1" }}><div className="torii-view-label">Additional Qualifications</div><div className="torii-view-val">{emp.additional_qualifications || "—"}</div></div>
+            <div className="torii-view-item"><div className="torii-view-label">PG Stream / Course</div><div className="torii-view-val">{emp.pg_stream || "—"} / {emp.pg_qualification || "—"}</div></div>
+            <div className="torii-view-item"><div className="torii-view-label">PG University / Year</div><div className="torii-view-val">{emp.pg_university || "—"} ({emp.pg_passing_year || "—"})</div></div>
+            <div className="torii-view-item"><div className="torii-view-label">UG Stream / Course</div><div className="torii-view-val">{emp.ug_stream || "—"} / {emp.ug_qualification || "—"}</div></div>
+            <div className="torii-view-item"><div className="torii-view-label">UG University / Year</div><div className="torii-view-val">{emp.ug_university || "—"} ({emp.ug_passing_year || "—"})</div></div>
+            <div className="torii-view-item" style={{ gridColumn: "1 / -1" }}><div className="torii-view-label">Others</div><div className="torii-view-val">{emp.additional_qualifications || "—"}</div></div>
+          </div>
+        )}
+
+        {tab === "experience" && (
+          <div className="torii-view-grid">
+            <div className="torii-view-item"><div className="torii-view-label">Teaching Experience (Years)</div><div className="torii-view-val">{emp.teaching_experience_years || "—"}</div></div>
+            <div className="torii-view-item"><div className="torii-view-label">Industry Experience (Years)</div><div className="torii-view-val">{emp.industry_experience_years || "—"}</div></div>
+            <div className="torii-view-item"><div className="torii-view-label">Research Experience (Years)</div><div className="torii-view-val">{emp.research_experience_years || "—"}</div></div>
+            <div className="torii-view-item"><div className="torii-view-label">Any Other Experience (Years)</div><div className="torii-view-val">{emp.other_experience_years || "—"}</div></div>
+            <div className="torii-view-item"><div className="torii-view-label">Previous Experience</div><div className="torii-view-val">{emp.previous_experience || "—"}</div></div>
+            <div className="torii-view-item"><div className="torii-view-label">Total Experience (Service Tenure)</div><div className="torii-view-val">{emp.total_experience || employmentDuration}</div></div>
+          </div>
+        )}
+
+        {tab === "contact" && (
+          <div className="torii-view-grid">
+            <div className="torii-view-item"><div className="torii-view-label">Mobile Number</div><div className="torii-view-val">{emp.mobile_number || "—"}</div></div>
+            <div className="torii-view-item"><div className="torii-view-label">Emergency Contact</div><div className="torii-view-val">{emp.emergency_contact_number || "—"}</div></div>
+            <div className="torii-view-item"><div className="torii-view-label">E-Mail (NCET Mail ID)</div><div className="torii-view-val">{emp.college_email || "—"}</div></div>
+            <div className="torii-view-item"><div className="torii-view-label">E-Mail (Gmail ID)</div><div className="torii-view-val">{emp.personal_email || "—"}</div></div>
+            <div className="torii-view-item"><div className="torii-view-label">E-Mail (Torii Mail ID)</div><div className="torii-view-val">{emp.torii_email || "—"}</div></div>
+            <div className="torii-view-item"><div className="torii-view-label">LinkedIn Profile Link</div><div className="torii-view-val">{emp.linkedin_url || "—"}</div></div>
+            <div className="torii-view-item" style={{ gridColumn: "1 / -1" }}><div className="torii-view-label">Address</div><div className="torii-view-val">{emp.address || "—"}</div></div>
           </div>
         )}
 
         {tab === "confidential" && user?.is_admin && (
           <div className="torii-view-grid">
-            <div className="torii-view-item">
-              <div className="torii-view-label">Aadhaar Number</div>
-              <div className="torii-view-val">
-                {revealed.aadhaar ? emp.aadhaar_number || "—" : emp.masked?.aadhaar_number || "—"}
-                <button type="button" className="reveal-btn" style={{ marginLeft: 8 }} onClick={() => toggleReveal("aadhaar")}>
-                  {revealed.aadhaar ? "Hide" : "Reveal"}
-                </button>
-              </div>
-            </div>
             <div className="torii-view-item">
               <div className="torii-view-label">PAN Number</div>
               <div className="torii-view-val">
@@ -241,7 +253,7 @@ export default function EmployeeDetailPage() {
               </div>
             </div>
             <div className="torii-view-item">
-              <div className="torii-view-label">PF / NPS Number</div>
+              <div className="torii-view-label">Latest PF/NPS Number</div>
               <div className="torii-view-val">
                 {revealed.pf ? emp.pf_nps_number || "—" : emp.masked?.pf_nps_number || "—"}
                 <button type="button" className="reveal-btn" style={{ marginLeft: 8 }} onClick={() => toggleReveal("pf")}>
@@ -250,22 +262,25 @@ export default function EmployeeDetailPage() {
               </div>
             </div>
             <div className="torii-view-item">
-              <div className="torii-view-label">Bank Account ({emp.bank_name || "—"})</div>
+              <div className="torii-view-label">Aadhaar Number</div>
               <div className="torii-view-val">
-                {revealed.bank ? `${emp.bank_account_details || "—"} (${emp.ifsc_code || "—"})` : emp.masked?.bank_account_details || "—"}
+                {revealed.aadhaar ? emp.aadhaar_number || "—" : emp.masked?.aadhaar_number || "—"}
+                <button type="button" className="reveal-btn" style={{ marginLeft: 8 }} onClick={() => toggleReveal("aadhaar")}>
+                  {revealed.aadhaar ? "Hide" : "Reveal"}
+                </button>
+              </div>
+            </div>
+            <div className="torii-view-item"><div className="torii-view-label">Pay Scale</div><div className="torii-view-val">{emp.salary_notes || "—"}</div></div>
+            <div className="torii-view-item">
+              <div className="torii-view-label">Bank A/C Number</div>
+              <div className="torii-view-val">
+                {revealed.bank ? emp.bank_account_details || "—" : emp.masked?.bank_account_details || "—"}
                 <button type="button" className="reveal-btn" style={{ marginLeft: 8 }} onClick={() => toggleReveal("bank")}>
                   {revealed.bank ? "Hide" : "Reveal"}
                 </button>
               </div>
             </div>
-            <div className="torii-view-item">
-              <div className="torii-view-label">Bank Branch / IFSC</div>
-              <div className="torii-view-val">{emp.bank_branch || "—"} / {emp.ifsc_code || "—"}</div>
-            </div>
-            <div className="torii-view-item">
-              <div className="torii-view-label">Salary Note / Pay Scale</div>
-              <div className="torii-view-val">{emp.salary_notes || "—"}</div>
-            </div>
+            <div className="torii-view-item"><div className="torii-view-label">Bank Name / Branch / IFSC</div><div className="torii-view-val">{emp.bank_name || "—"} / {emp.bank_branch || "—"} / {emp.ifsc_code || "—"}</div></div>
           </div>
         )}
 
@@ -343,14 +358,14 @@ export default function EmployeeDetailPage() {
             )}
             <div className="table-responsive">
               <table>
-                <thead><tr><th>Effective Date</th><th>Previous Monthly</th><th>Revised Monthly</th><th>Revised CTC</th><th>Remarks</th></tr></thead>
+                <thead><tr><th>Effective Date</th><th>Previous Monthly</th><th>New Monthly</th><th>New CTC</th><th>Remarks</th></tr></thead>
                 <tbody>
                   {(data.salary_revisions || []).map((r: any) => (
                     <tr key={r.id}>
                       <td>{fmtDate(r.effective_date)}</td>
-                      <td>&#8377; {fmtNum(r.previous_monthly)}</td>
-                      <td><strong>&#8377; {fmtNum(r.revised_monthly)}</strong></td>
-                      <td>&#8377; {fmtNum(r.revised_annual_ctc)}</td>
+                      <td>&#8377; {fmtNum(r.previous_monthly_salary)}</td>
+                      <td><strong>&#8377; {fmtNum(r.new_monthly_salary)}</strong></td>
+                      <td>&#8377; {fmtNum(r.new_annual_ctc)}</td>
                       <td>{r.remarks || "—"}</td>
                     </tr>
                   ))}

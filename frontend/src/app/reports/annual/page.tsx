@@ -114,6 +114,10 @@ export default function AnnualReportPage() {
             </tbody>
           </table>
         </div>
+        <div className="no-print" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 14 }}>
+          <a href={`/api/import-export/module/annual_reports/export?year=${year}&q=${encodeURIComponent(q)}&fmt=excel`} className="btn btn-primary btn-sm">Download Excel</a>
+          <a href={`/api/import-export/module/annual_reports/export?year=${year}&q=${encodeURIComponent(q)}&fmt=pdf`} className="btn btn-navy btn-sm">Download PDF</a>
+        </div>
       </div>
 
       <ConfirmActionModal

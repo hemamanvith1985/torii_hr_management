@@ -354,6 +354,149 @@ test("Django pbkdf2_sha256 compatibility & end-to-end HRMS workflows", async () 
     const deptSearch = await reqWithCookie(baseUrl, "/api/employees?q=Engineering", {}, cookie);
     assert.equal(deptSearch.status, 200);
     assert.equal(deptSearch.json.employees.some((e: any) => e.employee_id === "0091"), true);
+
+    // 13. Test Hourly Permission Leave (auto duration, overlap prevention, CL untouched)
+    const clBeforePerm = getEmployeeLeaveBalance(emp1.json.id, "CL", 2026).balance;
+    const permRes = await reqWithCookie(
+      baseUrl,
+      "/api/leaves/permissions",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          employee_pk: emp1.json.id,
+          permission_date: "2026-05-19",
+          permission_type: "Late Coming",
+          from_time: "09:30",
+          to_time: "11:00",
+          reason: "Bank work",
+        }),
+      },
+      cookie
+    );
+    assert.equal(permRes.status, 201);
+    assert.equal(permRes.json.duration_minutes, 90);
+    // CL balance must remain unchanged (permissions do not deduct CL)
+    assert.equal(getEmployeeLeaveBalance(emp1.json.id, "CL", 2026).balance, clBeforePerm);
+
+    const overlapPerm = await reqWithCookie(
+      baseUrl,
+      "/api/leaves/permissions",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          employee_pk: emp1.json.id,
+          permission_date: "2026-05-19",
+          permission_type: "Personal Permission",
+          from_time: "10:00",
+          to_time: "11:30",
+        }),
+      },
+      cookie
+    );
+    assert.equal(overlapPerm.status, 400);
+
+    // 14. Test Comp Off Expiry & Previous-Date Correction (CL -> Comp Off restores CL & deducts unexpired Comp Off)
+    const expCoRes = await reqWithCookie(
+      baseUrl,
+      "/api/time-off/comp-off",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          employee_pk: emp1.json.id,
+          worked_date: "2026-05-03",
+          holiday_type: "Sunday / Weekly Off",
+          purpose_of_work: "Old Expired Duty",
+          comp_off_earned: 1,
+        }),
+      },
+      cookie
+    );
+    assert.equal(expCoRes.status, 201);
+
+    // Add previous-date attendance as Casual Leave (CL)
+    const prevAtt = await reqWithCookie(
+      baseUrl,
+      "/api/attendance",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          date: "2026-12-10",
+          entries: [{ employee_pk: emp1.json.id, attendance_status: "Casual Leave (CL)", day_mode: "Full Day", remarks: "Leave" }],
+        }),
+      },
+      cookie
+    );
+    assert.equal(prevAtt.status, 200);
+    assert.equal(getEmployeeLeaveBalance(emp1.json.id, "CL", 2026).balance, clBeforePerm - 1);
+
+    const attList = await reqWithCookie(baseUrl, "/api/attendance?date=2026-12-10", {}, cookie);
+    const attRec = attList.json.rows.find((r: any) => r.employee_pk === emp1.json.id).record;
+    assert.ok(attRec);
+
+    // Changing CL -> Comp Off when only expired Comp Off exists must be rejected (400)
+    const corrExpired = await reqWithCookie(
+      baseUrl,
+      `/api/attendance/${attRec.id}`,
+      { method: "PUT", body: JSON.stringify({ attendance_status: "Comp Off", day_mode: "Full Day" }) },
+      cookie
+    );
+    assert.equal(corrExpired.status, 400);
+
+    // Now credit an UNEXPIRED Comp Off (worked_date 2026-12-06 -> expires +90d in 2027)
+    const validCoRes = await reqWithCookie(
+      baseUrl,
+      "/api/time-off/comp-off",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          employee_pk: emp1.json.id,
+          worked_date: "2026-12-06",
+          holiday_type: "Sunday / Weekly Off",
+          purpose_of_work: "Examination Duty",
+          comp_off_earned: 1,
+        }),
+      },
+      cookie
+    );
+    assert.equal(validCoRes.status, 201);
+
+    // Correct CL -> Comp Off: should restore CL back to clBeforePerm and deduct unexpired Comp Off to 0!
+    const corrRes = await reqWithCookie(
+      baseUrl,
+      `/api/attendance/${attRec.id}`,
+      {
+        method: "PUT",
+        body: JSON.stringify({
+          attendance_status: "Comp Off",
+          day_mode: "Full Day",
+          remarks: "Used earned Comp Off",
+          correction_reason: "Employee submitted approved Comp Off",
+        }),
+      },
+      cookie
+    );
+    assert.equal(corrRes.status, 200);
+    assert.equal(getEmployeeLeaveBalance(emp1.json.id, "CL", 2026).balance, clBeforePerm);
+    assert.equal(getEmployeeLeaveBalance(emp1.json.id, "Comp Off", 2026).balance, 0);
+
+    const corrHist = await reqWithCookie(baseUrl, "/api/leaves/corrections", {}, cookie);
+    assert.equal(corrHist.status, 200);
+    assert.ok(corrHist.json.corrections.some((c: any) => c.previous_value.includes("Casual Leave (CL)") && c.updated_value.includes("Comp Off")));
+
+    // Holiday falling on Sunday is not double-deducted from Working Days
+    const sunHoliday = await reqWithCookie(
+      baseUrl,
+      "/api/attendance/calendar",
+      { method: "POST", body: JSON.stringify({ date: "2026-12-27", day_type: "Holiday", holiday_type: "Company Holiday", title: "Sunday Festival" }) },
+      cookie
+    );
+    assert.equal(sunHoliday.status, 200);
+    const calDec = await reqWithCookie(baseUrl, "/api/attendance/calendar?year=2026&month=12", {}, cookie);
+    assert.equal(calDec.json.summary.total_days, 31);
+    assert.equal(calDec.json.summary.sundays, 4);
+    assert.equal(calDec.json.summary.holidays, 2); // Dec 25 (Fri) + Dec 27 (Sun)
+    // Working days = 31 - 4 Sundays - 1 non-Sunday Holiday = 26 (Sunday holiday NOT deducted twice!)
+    assert.equal(calDec.json.summary.working_days, 26);
   } finally {
     server.close();
   }

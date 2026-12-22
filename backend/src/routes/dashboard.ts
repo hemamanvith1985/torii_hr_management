@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { getDb } from "../db/connection.js";
-import { getCompletedServiceInfo, getEmployeeLeaveBalance, syncAutomaticClCredits } from "../services/leaveEngine.js";
+import { getCompletedServiceInfo, getEmployeeLeaveBalance, getUpcomingCompOffExpiries, syncAutomaticClCredits } from "../services/leaveEngine.js";
 import { requireModuleAccess } from "../utils/auth.js";
 import { MONTH_SHORT_NAMES, parseIsoDate, round2, toIsoDate, todayIso } from "../utils/format.js";
 
@@ -214,6 +214,23 @@ router.get("/", requireModuleAccess("dashboard"), (req, res) => {
 
   const recordedTodaySet = new Set(todayAtt.map((a) => a.employee_id));
   const pendingAttendanceToday = activeEmps.filter((e) => !recordedTodaySet.has(e.id)).length;
+  const permissionToday = (
+    db.prepare("SELECT COUNT(*) AS c FROM hr_hourlypermission WHERE permission_date = ? AND is_deleted = 0").get(today) as { c: number }
+  ).c;
+  const upcomingCompOffExpiries = getUpcomingCompOffExpiries(today, 14);
+
+  const upcomingAnniversariesWithCl = upcomingEvents(today, "date_of_joining", 45).map((ev) => {
+    const svc = getCompletedServiceInfo(
+      activeEmps.find((e) => e.id === ev.employee_pk)?.date_of_joining,
+      today,
+      sys?.cl_first_month_rule || "after_first_month"
+    );
+    return {
+      ...ev,
+      approaching_one_year: ev.years_count === 1,
+      annual_cl_credit_date: svc.first_anniversary || ev.event_date,
+    };
+  });
 
   res.json({
     today,
@@ -225,6 +242,7 @@ router.get("/", requireModuleAccess("dashboard"), (req, res) => {
       new_joiners: newJoiners,
       present_today: presentToday,
       on_leave_today: leaveSet.size,
+      permission_today: permissionToday,
       cl_taken: clTaken,
       comp_off_availed: compOffAvailed,
       el_taken: elTaken,
@@ -233,8 +251,9 @@ router.get("/", requireModuleAccess("dashboard"), (req, res) => {
       pending_attendance_today: pendingAttendanceToday,
     },
     upcoming_birthdays: upcomingEvents(today, "date_of_birth", 45),
-    upcoming_anniversaries: upcomingEvents(today, "date_of_joining", 45),
+    upcoming_anniversaries: upcomingAnniversariesWithCl,
     upcoming_cl_credits: upcomingClCredits.slice(0, 10),
+    upcoming_comp_off_expiries: upcomingCompOffExpiries.slice(0, 8),
     exhausted_cl_employees: exhaustedClEmployees.slice(0, 10),
     pending_docs_list: pendingDocsList,
     charts: {

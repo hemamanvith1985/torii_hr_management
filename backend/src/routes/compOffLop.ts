@@ -4,16 +4,27 @@ import { getCompOffSummary } from "../services/leaveEngine.js";
 import { refreshSavedMonthlyStatementIfAny } from "../services/monthlyStatement.js";
 import { getModuleRecycleItems, softDeleteCompOff, softDeleteLop } from "../services/recycleBin.js";
 import { exportGenericExcelBuffer, exportGenericPdfBuffer, generateReportDataset } from "../services/reports.js";
-import { logAudit } from "../utils/audit.js";
+import { logAudit, logRecordCorrection } from "../utils/audit.js";
 import { requireAdmin, requireModuleAccess } from "../utils/auth.js";
-import { nowIso, round2, todayIso } from "../utils/format.js";
+import { nowIso, parseIsoDate, round2, toIsoDate, todayIso } from "../utils/format.js";
 
 const router = Router();
+
+function computeCompOffStatus(rec: Record<string, any>, today: string): string {
+  const earned = Number(rec.comp_off_earned || 0);
+  const util = Number(rec.comp_off_utilised || 0);
+  if (util >= earned && earned > 0) return "Utilised";
+  if (rec.expiry_date && today > rec.expiry_date) return "Expired";
+  if (util > 0 && util < earned) return "Partially Utilised";
+  return "Available";
+}
 
 // COMP OFF
 router.get("/comp-off", requireModuleAccess("comp_off"), (req, res) => {
   const db = getDb();
+  const today = todayIso();
   const empFilter = String(req.query.employee || "").trim();
+  const sys = db.prepare("SELECT comp_off_expiry_days FROM hr_systemsetting WHERE id = 1").get() as { comp_off_expiry_days?: number } | undefined;
 
   let recSql = `SELECT c.*, e.employee_id AS emp_code, e.full_name AS employee_name
                 FROM hr_compoffrecord c JOIN hr_employee e ON e.id = c.employee_id WHERE e.is_deleted = 0`;
@@ -23,7 +34,11 @@ router.get("/comp-off", requireModuleAccess("comp_off"), (req, res) => {
     recArgs.push(`%${empFilter}%`, `%${empFilter}%`);
   }
   recSql += " ORDER BY c.worked_date DESC, c.id DESC LIMIT 200";
-  const records = db.prepare(recSql).all(...recArgs) as Array<Record<string, any>>;
+  const records = (db.prepare(recSql).all(...recArgs) as Array<Record<string, any>>).map((r) => ({
+    ...r,
+    computed_status: computeCompOffStatus(r, today),
+    balance: Math.max(0, round2(Number(r.comp_off_earned || 0) - Number(r.comp_off_utilised || 0))),
+  }));
 
   let empSql = "SELECT id, employee_id, full_name FROM hr_employee WHERE is_deleted = 0 AND is_archived = 0";
   const empArgs: any[] = [];
@@ -35,12 +50,13 @@ router.get("/comp-off", requireModuleAccess("comp_off"), (req, res) => {
   const emps = db.prepare(empSql).all(...empArgs) as Array<Record<string, any>>;
 
   const summaries = emps
-    .map((emp) => ({ employee_pk: emp.id, employee_id: emp.employee_id, full_name: emp.full_name, ...getCompOffSummary(emp.id) }))
+    .map((emp) => ({ employee_pk: emp.id, employee_id: emp.employee_id, full_name: emp.full_name, ...getCompOffSummary(emp.id, today) }))
     .filter((s) => s.earned > 0 || s.utilised > 0 || s.expired > 0 || Boolean(empFilter));
 
   res.json({
     records,
     summaries,
+    comp_off_expiry_days: Number(sys?.comp_off_expiry_days ?? 90),
     employees: db.prepare("SELECT id, employee_id, full_name FROM hr_employee WHERE is_deleted = 0 AND is_archived = 0 ORDER BY full_name").all(),
     deleted_items: getModuleRecycleItems("comp_off"),
   });
@@ -55,21 +71,43 @@ router.post("/comp-off", requireAdmin, (req, res) => {
     res.status(400).json({ error: "Employee and Worked Date are required." });
     return;
   }
+  const earned = Number(b.comp_off_earned ?? 1);
+  if (earned > 0) {
+    const dup = db
+      .prepare("SELECT id FROM hr_compoffrecord WHERE employee_id = ? AND worked_date = ? AND comp_off_earned > 0 LIMIT 1")
+      .get(empId, workedDate);
+    if (dup) {
+      res.status(400).json({ error: `Comp Off credit for this employee on ${workedDate} already exists.` });
+      return;
+    }
+  }
+  const sys = db.prepare("SELECT comp_off_expiry_days FROM hr_systemsetting WHERE id = 1").get() as { comp_off_expiry_days?: number } | undefined;
+  const expDays = Number(sys?.comp_off_expiry_days ?? 90);
+  let expiryDate: string | null = b.expiry_date ? String(b.expiry_date).slice(0, 10) : null;
+  if (!expiryDate && expDays > 0) {
+    const wd = parseIsoDate(workedDate);
+    if (wd) {
+      wd.setDate(wd.getDate() + expDays);
+      expiryDate = toIsoDate(wd);
+    }
+  }
   const weekday = new Date(workedDate).toLocaleDateString("en-US", { weekday: "long" });
   const now = nowIso();
   const ins = db
     .prepare(
-      `INSERT INTO hr_compoffrecord (employee_id, worked_date, worked_day, comp_off_earned, availed_date, comp_off_utilised, expiry_date, approval_status, remarks, source, created_by_id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Manual', ?, ?, ?)`
+      `INSERT INTO hr_compoffrecord (employee_id, worked_date, worked_day, holiday_type, purpose_of_work, comp_off_earned, availed_date, comp_off_utilised, expiry_date, approval_status, remarks, source, created_by_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Manual', ?, ?, ?)`
     )
     .run(
       empId,
       workedDate,
       String(b.worked_day || weekday),
-      Number(b.comp_off_earned ?? 1),
+      String(b.holiday_type || "Sunday / Weekly Off"),
+      String(b.purpose_of_work || "").trim(),
+      earned,
       b.availed_date || null,
       Number(b.comp_off_utilised ?? 0),
-      b.expiry_date || null,
+      expiryDate,
       String(b.approval_status || "Approved"),
       String(b.remarks || ""),
       req.hrUser!.id,
@@ -91,20 +129,34 @@ router.put("/comp-off/:id", requireAdmin, (req, res) => {
   }
   const b = req.body || {};
   const workedDate = String(b.worked_date || ex.worked_date).slice(0, 10);
+  const nextEarned = Number(b.comp_off_earned ?? ex.comp_off_earned);
+  const nextUtil = Number(b.comp_off_utilised ?? ex.comp_off_utilised);
+  const nextStatus = String(b.approval_status || ex.approval_status);
   db.prepare(
-    `UPDATE hr_compoffrecord SET worked_date=?, worked_day=?, comp_off_earned=?, availed_date=?, comp_off_utilised=?, expiry_date=?, approval_status=?, remarks=?, updated_at=? WHERE id=?`
+    `UPDATE hr_compoffrecord SET worked_date=?, worked_day=?, holiday_type=?, purpose_of_work=?, comp_off_earned=?, availed_date=?, comp_off_utilised=?, expiry_date=?, approval_status=?, remarks=?, updated_at=? WHERE id=?`
   ).run(
     workedDate,
     String(b.worked_day || ex.worked_day),
-    Number(b.comp_off_earned ?? ex.comp_off_earned),
+    String(b.holiday_type ?? ex.holiday_type ?? "Sunday / Weekly Off"),
+    String(b.purpose_of_work ?? ex.purpose_of_work ?? "").trim(),
+    nextEarned,
     b.availed_date === "" ? null : (b.availed_date ?? ex.availed_date),
-    Number(b.comp_off_utilised ?? ex.comp_off_utilised),
+    nextUtil,
     b.expiry_date === "" ? null : (b.expiry_date ?? ex.expiry_date),
-    String(b.approval_status || ex.approval_status),
+    nextStatus,
     String(b.remarks ?? ex.remarks),
     nowIso(),
     recId
   );
+  logRecordCorrection(req.hrUser, {
+    moduleName: "Comp Off",
+    recordId: recId,
+    employeeId: ex.employee_id,
+    targetDate: workedDate,
+    previousValue: `Earned ${ex.comp_off_earned}d, Utilised ${ex.comp_off_utilised}d (${ex.approval_status})`,
+    updatedValue: `Earned ${nextEarned}d, Utilised ${nextUtil}d (${nextStatus})`,
+    reason: String(b.correction_reason || b.remarks || "Comp Off entry updated"),
+  });
   logAudit(req.hrUser, "UPDATE", "CompOffRecord", recId, `Updated Comp Off #${recId}`);
   res.json({ ok: true });
 });
@@ -244,6 +296,15 @@ router.put("/lop/:id", requireAdmin, (req, res) => {
     `UPDATE hr_loprecord SET date=?, month=?, year=?, days=?, reason=?, remarks=?, updated_at=? WHERE id=?`
   ).run(dt, month, year, days, String(b.reason ?? ex.reason), String(b.remarks ?? ex.remarks), nowIso(), lopId);
   refreshSavedMonthlyStatementIfAny(year, month);
+  logRecordCorrection(req.hrUser, {
+    moduleName: "LOP",
+    recordId: lopId,
+    employeeId: ex.employee_id,
+    targetDate: dt,
+    previousValue: `${ex.date}: ${ex.days}d`,
+    updatedValue: `${dt}: ${days}d`,
+    reason: String(b.correction_reason || b.reason || b.remarks || "LOP entry updated"),
+  });
   logAudit(req.hrUser, "UPDATE", "LOPRecord", lopId, `Edited LOP #${lopId}`);
   res.json({ ok: true });
 });

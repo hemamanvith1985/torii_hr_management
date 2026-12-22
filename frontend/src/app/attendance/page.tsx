@@ -216,7 +216,7 @@ export default function DailyAttendancePage() {
                         <td style={{ whiteSpace: "nowrap" }}>
                           {row.record ? (
                             <div className="action-group">
-                              <button type="button" className="btn btn-outline btn-sm" onClick={() => setEditItem({ ...row.record, full_name: row.full_name })}>
+                              <button type="button" className="btn btn-outline btn-sm" onClick={() => setEditItem({ ...row.record, full_name: row.full_name, correction_reason: "" })}>
                                 <Pencil size={13} /> Edit
                               </button>
                               <button type="button" className="btn btn-danger btn-sm" onClick={() => setDelItem({ id: row.record.id, name: row.full_name })}>
@@ -266,6 +266,15 @@ export default function DailyAttendancePage() {
               <div className="form-group" style={{ marginBottom: 12 }}>
                 <label>Remarks</label>
                 <textarea rows={2} value={editItem.remarks || ""} onChange={(e) => setEditItem({ ...editItem, remarks: e.target.value })} />
+              </div>
+              <div className="form-group" style={{ marginBottom: 12 }}>
+                <label>Reason for Correction (Previous Date Audit)</label>
+                <input
+                  type="text"
+                  value={editItem.correction_reason || ""}
+                  onChange={(e) => setEditItem({ ...editItem, correction_reason: e.target.value })}
+                  placeholder="e.g. Changed CL to Comp Off per approved request"
+                />
               </div>
               <div className="torii-modal-footer">
                 <button type="button" className="btn btn-outline btn-sm" onClick={() => setEditItem(null)}>Cancel</button>

@@ -138,10 +138,10 @@ export default function EmployeesListPage() {
           <table>
             <thead>
               <tr>
-                <th>Employee ID</th>
+                <th>Faculty ID</th>
                 <th>Employee Name</th>
-                <th>Department</th>
                 <th>Designation</th>
+                <th>Department</th>
                 <th>Date of Joining</th>
                 <th>Status</th>
                 <th style={{ width: 140, textAlign: "center" }}>Actions</th>
@@ -150,14 +150,14 @@ export default function EmployeesListPage() {
             <tbody>
               {data.employees.map((e: any) => (
                 <tr key={e.id}>
-                  <td><strong>{e.employee_id}</strong></td>
+                  <td><strong>{e.faculty_id || e.employee_id}</strong></td>
                   <td>
                     <Link href={`/employees/${e.id}`} style={{ fontWeight: 600 }}>
                       {e.full_name}
                     </Link>
                   </td>
-                  <td>{e.department || "—"}</td>
                   <td>{e.designation || "—"}</td>
+                  <td>{e.department || "—"}</td>
                   <td style={{ whiteSpace: "nowrap" }}>{fmtDate(e.date_of_joining)}</td>
                   <td>
                     <span className={`badge ${e.employee_status === "Active" ? "badge-green" : e.employee_status === "Resigned" ? "badge-red" : "badge-amber"}`}>

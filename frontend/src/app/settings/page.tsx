@@ -14,7 +14,7 @@ export default function SettingsPage() {
   const { user, recycleBinCount } = useAuth();
   const [data, setData] = useState<any>(null);
   const [tab, setTab] = useState<SettingsTab>("users");
-  const [sysForm, setSysForm] = useState({ company_name: "Torii Minds LLP", session_timeout_minutes: 30, auto_backup_enabled: true, custom_backup_dir: "" });
+  const [sysForm, setSysForm] = useState({ company_name: "Torii Minds LLP", session_timeout_minutes: 30, comp_off_expiry_days: 90, auto_backup_enabled: true, custom_backup_dir: "" });
   const [newUser, setNewUser] = useState({ email: "", full_name: "", password: "", role: "NORMAL" });
   const [msg, setMsg] = useState<{ type: "success" | "danger"; text: string } | null>(null);
 
@@ -25,6 +25,7 @@ export default function SettingsPage() {
       setSysForm({
         company_name: res.sys_settings.company_name || "Torii Minds LLP",
         session_timeout_minutes: res.sys_settings.session_timeout_minutes || 30,
+        comp_off_expiry_days: res.sys_settings.comp_off_expiry_days ?? 90,
         auto_backup_enabled: Boolean(res.sys_settings.auto_backup_enabled),
         custom_backup_dir: res.sys_settings.custom_backup_dir || "",
       });
@@ -146,6 +147,10 @@ export default function SettingsPage() {
             <div className="form-group" style={{ marginBottom: 10 }}>
               <label>Session Idle Timeout (Minutes)</label>
               <input type="number" min={5} value={sysForm.session_timeout_minutes} onChange={(e) => setSysForm({ ...sysForm, session_timeout_minutes: Number(e.target.value) })} />
+            </div>
+            <div className="form-group" style={{ marginBottom: 10 }}>
+              <label>Comp Off Expiry Period (Days, 0 = No Expiry)</label>
+              <input type="number" min={0} value={sysForm.comp_off_expiry_days} onChange={(e) => setSysForm({ ...sysForm, comp_off_expiry_days: Number(e.target.value) })} />
             </div>
             <div className="form-group" style={{ marginBottom: 10 }}>
               <label>Custom Backup Folder (Optional)</label>

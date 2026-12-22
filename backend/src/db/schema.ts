@@ -12,6 +12,13 @@ export const DEFAULT_LEAVE_POLICIES = [
   ["Other", "Other Leave", 0, 1, "Miscellaneous leave category"],
 ] as const;
 
+function addColumnIfMissing(db: Database.Database, table: string, column: string, definition: string): void {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  if (!cols.some((c) => c.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
+
 export function ensureSchemaAndDefaults(db: Database.Database): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS auth_user (
@@ -57,7 +64,9 @@ export function ensureSchemaAndDefaults(db: Database.Database): void {
       cl_first_month_rule TEXT NOT NULL DEFAULT 'after_first_month',
       cl_auto_effective_from TEXT NULL,
       cl_settings_confirmed_at TEXT NULL,
-      cl_settings_confirmed_by_id INTEGER NULL REFERENCES auth_user(id) ON DELETE SET NULL
+      cl_settings_confirmed_by_id INTEGER NULL REFERENCES auth_user(id) ON DELETE SET NULL,
+      weekly_off_days TEXT NOT NULL DEFAULT '0',
+      comp_off_expiry_days INTEGER NOT NULL DEFAULT 90
     );
 
     CREATE TABLE IF NOT EXISTS hr_auditlog (
@@ -76,10 +85,15 @@ export function ensureSchemaAndDefaults(db: Database.Database): void {
       employee_id TEXT NOT NULL UNIQUE,
       faculty_id TEXT NOT NULL DEFAULT '',
       full_name TEXT NOT NULL,
+      title TEXT NOT NULL DEFAULT '',
       first_name TEXT NOT NULL DEFAULT '',
       last_name TEXT NOT NULL DEFAULT '',
       date_of_birth TEXT NULL,
       gender TEXT NOT NULL DEFAULT '',
+      father_name TEXT NOT NULL DEFAULT '',
+      religion TEXT NOT NULL DEFAULT '',
+      caste TEXT NOT NULL DEFAULT '',
+      category TEXT NOT NULL DEFAULT '',
       marital_status TEXT NOT NULL DEFAULT '',
       mobile_number TEXT NOT NULL DEFAULT '',
       emergency_contact_number TEXT NOT NULL DEFAULT '',
@@ -87,6 +101,7 @@ export function ensureSchemaAndDefaults(db: Database.Database): void {
       college_email TEXT NOT NULL DEFAULT '',
       torii_email TEXT NOT NULL DEFAULT '',
       address TEXT NOT NULL DEFAULT '',
+      linkedin_url TEXT NOT NULL DEFAULT '',
       photo_filename TEXT NOT NULL DEFAULT '',
       department TEXT NOT NULL DEFAULT '',
       designation TEXT NOT NULL DEFAULT '',
@@ -95,11 +110,17 @@ export function ensureSchemaAndDefaults(db: Database.Database): void {
       working_location TEXT NOT NULL DEFAULT '',
       previous_experience TEXT NOT NULL DEFAULT '',
       total_experience TEXT NOT NULL DEFAULT '',
+      teaching_experience_years TEXT NOT NULL DEFAULT '',
+      industry_experience_years TEXT NOT NULL DEFAULT '',
+      research_experience_years TEXT NOT NULL DEFAULT '',
+      other_experience_years TEXT NOT NULL DEFAULT '',
       employee_status TEXT NOT NULL DEFAULT 'Active',
       reporting_manager TEXT NOT NULL DEFAULT '',
+      ug_stream TEXT NOT NULL DEFAULT '',
       ug_qualification TEXT NOT NULL DEFAULT '',
       ug_university TEXT NOT NULL DEFAULT '',
       ug_passing_year TEXT NOT NULL DEFAULT '',
+      pg_stream TEXT NOT NULL DEFAULT '',
       pg_qualification TEXT NOT NULL DEFAULT '',
       pg_university TEXT NOT NULL DEFAULT '',
       pg_passing_year TEXT NOT NULL DEFAULT '',
@@ -202,6 +223,8 @@ export function ensureSchemaAndDefaults(db: Database.Database): void {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       worked_date TEXT NOT NULL,
       worked_day TEXT NOT NULL DEFAULT '',
+      holiday_type TEXT NOT NULL DEFAULT 'Sunday / Weekly Off',
+      purpose_of_work TEXT NOT NULL DEFAULT '',
       comp_off_earned REAL NOT NULL DEFAULT 1.0,
       availed_date TEXT NULL,
       comp_off_utilised REAL NOT NULL DEFAULT 0.0,
@@ -365,10 +388,59 @@ export function ensureSchemaAndDefaults(db: Database.Database): void {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       date TEXT NOT NULL UNIQUE,
       day_type TEXT NOT NULL DEFAULT 'Working Day',
+      holiday_type TEXT NOT NULL DEFAULT 'Company Holiday',
       title TEXT NOT NULL DEFAULT '',
+      remarks TEXT NOT NULL DEFAULT '',
       updated_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS hr_hourlypermission (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      employee_id INTEGER NOT NULL REFERENCES hr_employee(id) ON DELETE RESTRICT,
+      permission_date TEXT NOT NULL,
+      permission_type TEXT NOT NULL DEFAULT 'Personal Permission',
+      from_time TEXT NOT NULL,
+      to_time TEXT NOT NULL,
+      duration_minutes INTEGER NOT NULL DEFAULT 60,
+      reason TEXT NOT NULL DEFAULT '',
+      remarks TEXT NOT NULL DEFAULT '',
+      is_deleted INTEGER NOT NULL DEFAULT 0,
+      deleted_at TEXT NULL,
+      created_by_id INTEGER NULL REFERENCES auth_user(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS hr_recordcorrection (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      module_name TEXT NOT NULL,
+      record_id TEXT NOT NULL DEFAULT '',
+      employee_id INTEGER NULL REFERENCES hr_employee(id) ON DELETE SET NULL,
+      target_date TEXT NULL,
+      previous_value TEXT NOT NULL DEFAULT '',
+      updated_value TEXT NOT NULL DEFAULT '',
+      reason TEXT NOT NULL DEFAULT '',
+      updated_by_id INTEGER NULL REFERENCES auth_user(id) ON DELETE SET NULL,
+      updated_by_name TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
   `);
+
+  // Safe idempotent migrations for existing SQLite databases
+  for (const col of [
+    "title", "father_name", "religion", "caste", "category",
+    "pg_stream", "ug_stream", "teaching_experience_years",
+    "industry_experience_years", "research_experience_years",
+    "other_experience_years", "linkedin_url",
+  ]) {
+    addColumnIfMissing(db, "hr_employee", col, "TEXT NOT NULL DEFAULT ''");
+  }
+  addColumnIfMissing(db, "hr_systemsetting", "weekly_off_days", "TEXT NOT NULL DEFAULT '0'");
+  addColumnIfMissing(db, "hr_systemsetting", "comp_off_expiry_days", "INTEGER NOT NULL DEFAULT 90");
+  addColumnIfMissing(db, "hr_compoffrecord", "holiday_type", "TEXT NOT NULL DEFAULT 'Sunday / Weekly Off'");
+  addColumnIfMissing(db, "hr_compoffrecord", "purpose_of_work", "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing(db, "hr_calendarday", "holiday_type", "TEXT NOT NULL DEFAULT 'Company Holiday'");
+  addColumnIfMissing(db, "hr_calendarday", "remarks", "TEXT NOT NULL DEFAULT ''");
 
   const now = new Date().toISOString();
   const solo = db.prepare("SELECT id FROM hr_systemsetting WHERE id = 1").get();

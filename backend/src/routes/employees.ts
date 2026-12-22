@@ -206,25 +206,30 @@ router.post("/", requireAdmin, upload.single("photo_file"), (req, res) => {
   const info = db
     .prepare(
       `INSERT INTO hr_employee (
-        employee_id, faculty_id, full_name, first_name, last_name, date_of_birth, gender, marital_status,
-        mobile_number, emergency_contact_number, personal_email, college_email, torii_email, address, photo_filename,
-        department, designation, date_of_joining, employment_type, working_location, previous_experience, total_experience,
-        employee_status, reporting_manager, ug_qualification, ug_university, ug_passing_year,
-        pg_qualification, pg_university, pg_passing_year, additional_qualifications,
+        employee_id, faculty_id, full_name, title, first_name, last_name, date_of_birth, gender,
+        father_name, religion, caste, category, marital_status,
+        mobile_number, emergency_contact_number, personal_email, college_email, torii_email, address, linkedin_url, photo_filename,
+        department, designation, date_of_joining, employment_type, working_location,
+        previous_experience, total_experience, teaching_experience_years, industry_experience_years, research_experience_years, other_experience_years,
+        employee_status, reporting_manager,
+        ug_stream, ug_qualification, ug_university, ug_passing_year,
+        pg_stream, pg_qualification, pg_university, pg_passing_year, additional_qualifications,
         pan_number, aadhaar_number, pf_nps_number, bank_account_details, bank_name, bank_branch, ifsc_code, salary_notes,
         is_archived, is_deleted, created_at, updated_at
-      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,0,?,?)`
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,0,?,?)`
     )
     .run(
-      employeeId, body.faculty_id || "", fullName, body.first_name || "", body.last_name || "",
-      body.date_of_birth || null, body.gender || "", body.marital_status || "",
+      employeeId, body.faculty_id || "", fullName, body.title || "", body.first_name || "", body.last_name || "",
+      body.date_of_birth || null, body.gender || "",
+      body.father_name || "", body.religion || "", body.caste || "", body.category || "", body.marital_status || "",
       body.mobile_number || "", body.emergency_contact_number || "",
-      body.personal_email || "", body.college_email || "", body.torii_email || "", body.address || "", photoName,
+      body.personal_email || "", body.college_email || "", body.torii_email || "", body.address || "", body.linkedin_url || "", photoName,
       body.department || "", body.designation || "", body.date_of_joining || null, body.employment_type || "",
       body.working_location || "", body.previous_experience || "", body.total_experience || "",
+      body.teaching_experience_years || "", body.industry_experience_years || "", body.research_experience_years || "", body.other_experience_years || "",
       body.employee_status || "Active", body.reporting_manager || "",
-      body.ug_qualification || "", body.ug_university || "", body.ug_passing_year || "",
-      body.pg_qualification || "", body.pg_university || "", body.pg_passing_year || "", body.additional_qualifications || "",
+      body.ug_stream || "", body.ug_qualification || "", body.ug_university || "", body.ug_passing_year || "",
+      body.pg_stream || "", body.pg_qualification || "", body.pg_university || "", body.pg_passing_year || "", body.additional_qualifications || "",
       body.pan_number || "", body.aadhaar_number || "", body.pf_nps_number || "", body.bank_account_details || "",
       body.bank_name || "", body.bank_branch || "", body.ifsc_code || "", body.salary_notes || "", now, now
     );
@@ -253,25 +258,31 @@ router.put("/:id", requireAdmin, upload.single("photo_file"), (req, res) => {
   const now = nowIso();
   db.prepare(
     `UPDATE hr_employee SET
-      employee_id=?, faculty_id=?, full_name=?, first_name=?, last_name=?, date_of_birth=?, gender=?, marital_status=?,
-      mobile_number=?, emergency_contact_number=?, personal_email=?, college_email=?, torii_email=?, address=?, photo_filename=?,
-      department=?, designation=?, date_of_joining=?, employment_type=?, working_location=?, previous_experience=?, total_experience=?,
-      employee_status=?, reporting_manager=?, ug_qualification=?, ug_university=?, ug_passing_year=?,
-      pg_qualification=?, pg_university=?, pg_passing_year=?, additional_qualifications=?,
+      employee_id=?, faculty_id=?, full_name=?, title=?, first_name=?, last_name=?, date_of_birth=?, gender=?,
+      father_name=?, religion=?, caste=?, category=?, marital_status=?,
+      mobile_number=?, emergency_contact_number=?, personal_email=?, college_email=?, torii_email=?, address=?, linkedin_url=?, photo_filename=?,
+      department=?, designation=?, date_of_joining=?, employment_type=?, working_location=?,
+      previous_experience=?, total_experience=?, teaching_experience_years=?, industry_experience_years=?, research_experience_years=?, other_experience_years=?,
+      employee_status=?, reporting_manager=?,
+      ug_stream=?, ug_qualification=?, ug_university=?, ug_passing_year=?,
+      pg_stream=?, pg_qualification=?, pg_university=?, pg_passing_year=?, additional_qualifications=?,
       pan_number=?, aadhaar_number=?, pf_nps_number=?, bank_account_details=?, bank_name=?, bank_branch=?, ifsc_code=?, salary_notes=?,
       updated_at=? WHERE id=?`
   ).run(
-    employeeId, body.faculty_id ?? existing.faculty_id, fullName, body.first_name ?? existing.first_name, body.last_name ?? existing.last_name,
-    body.date_of_birth || null, body.gender ?? existing.gender, body.marital_status ?? existing.marital_status,
+    employeeId, body.faculty_id ?? existing.faculty_id, fullName, body.title ?? existing.title ?? "", body.first_name ?? existing.first_name, body.last_name ?? existing.last_name,
+    body.date_of_birth || null, body.gender ?? existing.gender,
+    body.father_name ?? existing.father_name ?? "", body.religion ?? existing.religion ?? "", body.caste ?? existing.caste ?? "", body.category ?? existing.category ?? "", body.marital_status ?? existing.marital_status,
     body.mobile_number ?? existing.mobile_number, body.emergency_contact_number ?? existing.emergency_contact_number,
     body.personal_email ?? existing.personal_email, body.college_email ?? existing.college_email, body.torii_email ?? existing.torii_email,
-    body.address ?? existing.address, newPhoto || existing.photo_filename,
+    body.address ?? existing.address, body.linkedin_url ?? existing.linkedin_url ?? "", newPhoto || existing.photo_filename,
     body.department ?? existing.department, body.designation ?? existing.designation, body.date_of_joining || null,
     body.employment_type ?? existing.employment_type, body.working_location ?? existing.working_location,
     body.previous_experience ?? existing.previous_experience, body.total_experience ?? existing.total_experience,
+    body.teaching_experience_years ?? existing.teaching_experience_years ?? "", body.industry_experience_years ?? existing.industry_experience_years ?? "",
+    body.research_experience_years ?? existing.research_experience_years ?? "", body.other_experience_years ?? existing.other_experience_years ?? "",
     body.employee_status ?? existing.employee_status, body.reporting_manager ?? existing.reporting_manager,
-    body.ug_qualification ?? existing.ug_qualification, body.ug_university ?? existing.ug_university, body.ug_passing_year ?? existing.ug_passing_year,
-    body.pg_qualification ?? existing.pg_qualification, body.pg_university ?? existing.pg_university, body.pg_passing_year ?? existing.pg_passing_year,
+    body.ug_stream ?? existing.ug_stream ?? "", body.ug_qualification ?? existing.ug_qualification, body.ug_university ?? existing.ug_university, body.ug_passing_year ?? existing.ug_passing_year,
+    body.pg_stream ?? existing.pg_stream ?? "", body.pg_qualification ?? existing.pg_qualification, body.pg_university ?? existing.pg_university, body.pg_passing_year ?? existing.pg_passing_year,
     body.additional_qualifications ?? existing.additional_qualifications,
     body.pan_number ?? existing.pan_number, body.aadhaar_number ?? existing.aadhaar_number, body.pf_nps_number ?? existing.pf_nps_number,
     body.bank_account_details ?? existing.bank_account_details, body.bank_name ?? existing.bank_name, body.bank_branch ?? existing.bank_branch,

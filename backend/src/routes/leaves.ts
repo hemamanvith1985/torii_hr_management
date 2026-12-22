@@ -19,11 +19,20 @@ import {
   softDeleteLeaveCredit,
   softDeleteLeavePolicy,
 } from "../services/recycleBin.js";
-import { logAudit } from "../utils/audit.js";
+import { logAudit, logRecordCorrection } from "../utils/audit.js";
 import { requireAdmin, requireModuleAccess } from "../utils/auth.js";
 import { MONTH_NAMES, nowIso, round2, todayIso } from "../utils/format.js";
 
 const router = Router();
+
+function parseTimeToMinutes(hhmm: string): number | null {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm || "").trim());
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  if (h < 0 || h > 23 || min < 0 || min > 59) return null;
+  return h * 60 + min;
+}
 
 router.get("/", requireModuleAccess("leave"), (req, res) => {
   const db = getDb();
@@ -92,6 +101,52 @@ router.get("/", requireModuleAccess("leave"), (req, res) => {
     .all(...appArgs);
 
   const clPolicy = db.prepare("SELECT * FROM hr_leavepolicy WHERE code = 'CL'").get();
+
+  const permClauses = ["p.is_deleted = 0", "CAST(substr(p.permission_date,1,4) AS INTEGER) = ?"];
+  const permArgs: any[] = [year];
+  if (selectedMonth && selectedMonth >= 1 && selectedMonth <= 12) {
+    permClauses.push("CAST(substr(p.permission_date,6,2) AS INTEGER) = ?");
+    permArgs.push(selectedMonth);
+  }
+  if (empFilter) {
+    permClauses.push("(e.full_name LIKE ? OR e.employee_id LIKE ?)");
+    permArgs.push(`%${empFilter}%`, `%${empFilter}%`);
+  }
+  const permissions = db
+    .prepare(
+      `SELECT p.*, e.employee_id AS emp_code, e.full_name AS employee_name
+       FROM hr_hourlypermission p JOIN hr_employee e ON e.id = p.employee_id
+       WHERE e.is_deleted = 0 AND ${permClauses.join(" AND ")}
+       ORDER BY p.permission_date DESC, p.from_time DESC LIMIT 200`
+    )
+    .all(...permArgs) as Array<Record<string, any>>;
+
+  const permSummaryMap = new Map<number, { employee_pk: number; employee_id: string; employee_name: string; count: number; total_minutes: number }>();
+  for (const p of permissions) {
+    const cur = permSummaryMap.get(p.employee_id) || {
+      employee_pk: p.employee_id,
+      employee_id: p.emp_code,
+      employee_name: p.employee_name,
+      count: 0,
+      total_minutes: 0,
+    };
+    cur.count += 1;
+    cur.total_minutes += Number(p.duration_minutes || 0);
+    permSummaryMap.set(p.employee_id, cur);
+  }
+  const permissionSummaries = [...permSummaryMap.values()].map((s) => ({
+    ...s,
+    total_hours: round2(s.total_minutes / 60),
+  }));
+
+  const corrections = db
+    .prepare(
+      `SELECT c.*, e.employee_id AS emp_code, e.full_name AS employee_name
+       FROM hr_recordcorrection c LEFT JOIN hr_employee e ON e.id = c.employee_id
+       ORDER BY c.created_at DESC, c.id DESC LIMIT 60`
+    )
+    .all();
+
   res.json({
     selected_year: year,
     selected_month: selectedMonth,
@@ -100,6 +155,9 @@ router.get("/", requireModuleAccess("leave"), (req, res) => {
     cl_policy: clPolicy,
     balance_rows: balanceRows,
     applications,
+    permissions,
+    permission_summaries: permissionSummaries,
+    corrections,
     all_employees: db
       .prepare("SELECT id, employee_id, full_name, date_of_joining FROM hr_employee WHERE is_deleted = 0 AND is_archived = 0 ORDER BY full_name")
       .all(),
@@ -201,8 +259,154 @@ router.put("/application/:id", requireAdmin, (req, res) => {
 
   syncLeaveApplicationLopSideEffects(appId, req.hrUser!.id);
   refreshSavedMonthlyStatementIfAny(Number(fromDate.slice(0, 4)), Number(fromDate.slice(5, 7)));
+  logRecordCorrection(req.hrUser, {
+    moduleName: "Leave Records",
+    recordId: appId,
+    employeeId: existing.employee_id,
+    targetDate: fromDate,
+    previousValue: `${existing.leave_type} ${existing.number_of_days}d (${existing.approval_status})`,
+    updatedValue: `${leaveType} ${days}d (${status})`,
+    reason: String(b.correction_reason || b.remarks || "Leave record updated"),
+  });
   logAudit(req.hrUser, "UPDATE", "LeaveApplication", appId, `Edited leave #${appId} (${leaveType}, ${days}d, ${status})`);
   res.json({ ok: true });
+});
+
+// HOURLY PERMISSION LEAVE
+router.get("/permissions", requireModuleAccess("leave"), (req, res) => {
+  const db = getDb();
+  const year = Number(req.query.year || todayIso().slice(0, 4));
+  const monthParam = String(req.query.month || "").trim();
+  const monthInt = monthParam && /^\d+$/.test(monthParam) ? Number(monthParam) : null;
+  const clauses = ["p.is_deleted = 0", "e.is_deleted = 0", "CAST(substr(p.permission_date,1,4) AS INTEGER) = ?"];
+  const args: any[] = [year];
+  if (monthInt) {
+    clauses.push("CAST(substr(p.permission_date,6,2) AS INTEGER) = ?");
+    args.push(monthInt);
+  }
+  const permissions = db
+    .prepare(
+      `SELECT p.*, e.employee_id AS emp_code, e.full_name AS employee_name
+       FROM hr_hourlypermission p JOIN hr_employee e ON e.id = p.employee_id
+       WHERE ${clauses.join(" AND ")} ORDER BY p.permission_date DESC, p.from_time DESC`
+    )
+    .all(...args);
+  res.json({ permissions });
+});
+
+router.post("/permissions", requireAdmin, (req, res) => {
+  const db = getDb();
+  const b = req.body || {};
+  const empId = Number(b.employee_pk || b.employee_id);
+  const permDate = String(b.permission_date || todayIso()).slice(0, 10);
+  const permType = String(b.permission_type || "Personal Permission").trim();
+  const fromTime = String(b.from_time || "").trim();
+  const toTime = String(b.to_time || "").trim();
+  if (!empId || !permDate || !fromTime || !toTime) {
+    res.status(400).json({ error: "Employee, Permission Date, From Time, and To Time are required." });
+    return;
+  }
+  const fMin = parseTimeToMinutes(fromTime);
+  const tMin = parseTimeToMinutes(toTime);
+  if (fMin === null || tMin === null || tMin <= fMin) {
+    res.status(400).json({ error: "To Time must be later than From Time (HH:MM)." });
+    return;
+  }
+  const overlap = db
+    .prepare(
+      `SELECT id, from_time, to_time FROM hr_hourlypermission
+       WHERE employee_id = ? AND permission_date = ? AND is_deleted = 0
+         AND from_time < ? AND to_time > ? LIMIT 1`
+    )
+    .get(empId, permDate, toTime, fromTime) as { id: number; from_time: string; to_time: string } | undefined;
+  if (overlap) {
+    res.status(400).json({ error: `Overlapping permission already exists on ${permDate} (${overlap.from_time} - ${overlap.to_time}).` });
+    return;
+  }
+  const durationMinutes = Number(b.duration_minutes) > 0 ? Number(b.duration_minutes) : tMin - fMin;
+  const now = nowIso();
+  const ins = db
+    .prepare(
+      `INSERT INTO hr_hourlypermission (employee_id, permission_date, permission_type, from_time, to_time, duration_minutes, reason, remarks, is_deleted, created_by_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`
+    )
+    .run(empId, permDate, permType, fromTime, toTime, durationMinutes, String(b.reason || ""), String(b.remarks || ""), req.hrUser!.id, now, now);
+  const newId = Number(ins.lastInsertRowid);
+  logAudit(req.hrUser, "CREATE", "HourlyPermission", newId, `Recorded ${durationMinutes}m ${permType} on ${permDate} for emp #${empId}`);
+  res.status(201).json({ ok: true, id: newId, duration_minutes: durationMinutes });
+});
+
+router.put("/permissions/:id", requireAdmin, (req, res) => {
+  const db = getDb();
+  const permId = Number(req.params.id);
+  const ex = db.prepare("SELECT * FROM hr_hourlypermission WHERE id = ? AND is_deleted = 0").get(permId) as Record<string, any> | undefined;
+  if (!ex) {
+    res.status(404).json({ error: "Permission record not found." });
+    return;
+  }
+  const b = req.body || {};
+  const permDate = String(b.permission_date || ex.permission_date).slice(0, 10);
+  const permType = String(b.permission_type || ex.permission_type).trim();
+  const fromTime = String(b.from_time || ex.from_time).trim();
+  const toTime = String(b.to_time || ex.to_time).trim();
+  const fMin = parseTimeToMinutes(fromTime);
+  const tMin = parseTimeToMinutes(toTime);
+  if (fMin === null || tMin === null || tMin <= fMin) {
+    res.status(400).json({ error: "To Time must be later than From Time (HH:MM)." });
+    return;
+  }
+  const overlap = db
+    .prepare(
+      `SELECT id FROM hr_hourlypermission
+       WHERE employee_id = ? AND permission_date = ? AND is_deleted = 0 AND id != ?
+         AND from_time < ? AND to_time > ? LIMIT 1`
+    )
+    .get(ex.employee_id, permDate, permId, toTime, fromTime);
+  if (overlap) {
+    res.status(400).json({ error: `Overlapping hourly permission exists on ${permDate}.` });
+    return;
+  }
+  const durationMinutes = Number(b.duration_minutes) > 0 && (fromTime === ex.from_time && toTime === ex.to_time) ? Number(b.duration_minutes) : tMin - fMin;
+  db.prepare(
+    `UPDATE hr_hourlypermission SET permission_date=?, permission_type=?, from_time=?, to_time=?, duration_minutes=?, reason=?, remarks=?, updated_at=? WHERE id=?`
+  ).run(permDate, permType, fromTime, toTime, durationMinutes, String(b.reason ?? ex.reason), String(b.remarks ?? ex.remarks), nowIso(), permId);
+
+  logRecordCorrection(req.hrUser, {
+    moduleName: "Hourly Permission",
+    recordId: permId,
+    employeeId: ex.employee_id,
+    targetDate: permDate,
+    previousValue: `${ex.permission_type} ${ex.from_time}-${ex.to_time} (${ex.duration_minutes}m)`,
+    updatedValue: `${permType} ${fromTime}-${toTime} (${durationMinutes}m)`,
+    reason: String(b.correction_reason || b.remarks || "Hourly permission updated"),
+  });
+  logAudit(req.hrUser, "UPDATE", "HourlyPermission", permId, `Updated permission #${permId}`);
+  res.json({ ok: true });
+});
+
+router.delete("/permissions/:id", requireAdmin, (req, res) => {
+  const db = getDb();
+  const permId = Number(req.params.id);
+  const ex = db.prepare("SELECT * FROM hr_hourlypermission WHERE id = ? AND is_deleted = 0").get(permId) as Record<string, any> | undefined;
+  if (!ex) {
+    res.status(404).json({ error: "Permission record not found." });
+    return;
+  }
+  db.prepare("UPDATE hr_hourlypermission SET is_deleted = 1, deleted_at = ?, updated_at = ? WHERE id = ?").run(nowIso(), nowIso(), permId);
+  logAudit(req.hrUser, "DELETE", "HourlyPermission", permId, `Deleted hourly permission #${permId} (${ex.permission_date})`);
+  res.json({ ok: true });
+});
+
+router.get("/corrections", requireModuleAccess("leave"), (_req, res) => {
+  const db = getDb();
+  const corrections = db
+    .prepare(
+      `SELECT c.*, e.employee_id AS emp_code, e.full_name AS employee_name
+       FROM hr_recordcorrection c LEFT JOIN hr_employee e ON e.id = c.employee_id
+       ORDER BY c.created_at DESC, c.id DESC LIMIT 100`
+    )
+    .all();
+  res.json({ corrections });
 });
 
 router.delete("/application/:id", requireAdmin, (req, res) => {

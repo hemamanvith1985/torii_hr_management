@@ -3,10 +3,12 @@ import { getDb } from "../db/connection.js";
 import {
   ATTENDANCE_STATUS_CHOICES,
   STATUS_TO_LEAVE_INFO,
+  checkLeaveShortfall,
   syncAttendanceSideEffects,
 } from "../services/leaveEngine.js";
+import { refreshSavedMonthlyStatementIfAny } from "../services/monthlyStatement.js";
 import { getModuleRecycleItems, softDeleteAttendance } from "../services/recycleBin.js";
-import { logAudit } from "../utils/audit.js";
+import { logAudit, logRecordCorrection } from "../utils/audit.js";
 import { requireAdmin, requireModuleAccess } from "../utils/auth.js";
 import { nowIso, todayIso } from "../utils/format.js";
 
@@ -133,9 +135,18 @@ router.get("/calendar", requireModuleAccess("attendance"), (req, res) => {
   const prefix = `${year}-${String(month).padStart(2, "0")}`;
   const daysInMonth = new Date(year, month, 0).getDate();
 
+  const sys = db.prepare("SELECT weekly_off_days FROM hr_systemsetting WHERE id = 1").get() as { weekly_off_days?: string } | undefined;
+  const weeklyOffSet = new Set(
+    String(sys?.weekly_off_days ?? "0")
+      .split(",")
+      .map((s) => Number(s.trim()))
+      .filter((n) => !Number.isNaN(n) && n >= 0 && n <= 6)
+  );
+  if (weeklyOffSet.size === 0) weeklyOffSet.add(0);
+
   const overrides = db
-    .prepare("SELECT date, day_type, title FROM hr_calendarday WHERE date LIKE ?")
-    .all(`${prefix}-%`) as Array<{ date: string; day_type: string; title: string }>;
+    .prepare("SELECT date, day_type, holiday_type, title, remarks FROM hr_calendarday WHERE date LIKE ?")
+    .all(`${prefix}-%`) as Array<{ date: string; day_type: string; holiday_type: string; title: string; remarks: string }>;
   const overrideMap = new Map(overrides.map((o) => [o.date, o]));
 
   const attCounts = db
@@ -143,38 +154,115 @@ router.get("/calendar", requireModuleAccess("attendance"), (req, res) => {
     .all(`${prefix}-%`) as Array<{ date: string; cnt: number }>;
   const attCountMap = new Map(attCounts.map((a) => [a.date, a.cnt]));
 
+  const activeEmps = db
+    .prepare(
+      `SELECT e.id, e.employee_id, e.full_name, e.department, e.date_of_joining, e.employee_status, r.last_working_date
+       FROM hr_employee e LEFT JOIN hr_resignedemployee r ON r.employee_id = e.id
+       WHERE e.is_deleted = 0 AND e.is_archived = 0 ORDER BY e.full_name`
+    )
+    .all() as Array<Record<string, any>>;
+
   const days: Array<any> = [];
-  let workingDays = 0;
-  let holidays = 0;
+  let sundays = 0;
   let weeklyOffs = 0;
+  let holidays = 0;
+  let workingDays = 0;
 
   for (let d = 1; d <= daysInMonth; d++) {
     const dt = new Date(year, month - 1, d);
     const iso = `${prefix}-${String(d).padStart(2, "0")}`;
-    const dow = dt.getDay(); // 0 = Sun
+    const dow = dt.getDay();
+    const isSunday = dow === 0;
+    if (isSunday) sundays += 1;
+
     const ov = overrideMap.get(iso);
-    const dayType = ov ? ov.day_type : dow === 0 ? "Weekly Off" : "Working Day";
-    const title = ov ? ov.title : dow === 0 ? "Sunday Weekly Off" : "";
-    if (dayType === "Holiday") holidays += 1;
-    else if (dayType === "Weekly Off") weeklyOffs += 1;
-    else workingDays += 1;
+    const isConfiguredOff = weeklyOffSet.has(dow);
+    const dayType = ov ? ov.day_type : isConfiguredOff ? "Weekly Off" : "Working Day";
+    const holidayType = ov?.holiday_type || (dayType === "Weekly Off" ? "Weekly Off" : dayType === "Holiday" ? "Company Holiday" : "Working Day");
+    const title = ov ? ov.title : isSunday ? "Sunday Weekly Off" : isConfiguredOff ? "Weekly Off" : "";
+
+    // If a holiday falls on Sunday / configured weekly off, do not deduct twice from working days
+    if (dayType === "Weekly Off") {
+      weeklyOffs += 1;
+    } else if (dayType === "Holiday") {
+      holidays += 1;
+      if (isConfiguredOff) weeklyOffs += 1;
+    } else {
+      workingDays += 1;
+    }
+
+    const eligibleCount = activeEmps.filter((e) => {
+      if (e.date_of_joining && iso < e.date_of_joining) return false;
+      if (e.employee_status === "Resigned" && e.last_working_date && iso > e.last_working_date) return false;
+      if (e.employee_status === "Resigned" && !e.last_working_date) return false;
+      return true;
+    }).length;
+    const recCnt = attCountMap.get(iso) || 0;
+    let attendanceState = "pending";
+    if (dayType === "Holiday") attendanceState = "holiday";
+    else if (dayType === "Weekly Off") attendanceState = "off";
+    else if (eligibleCount > 0 && recCnt >= eligibleCount) attendanceState = "completed";
+    else if (recCnt > 0) attendanceState = "partial";
 
     days.push({
       date: iso,
       day: d,
       weekday: dow,
+      is_sunday: isSunday,
       day_type: dayType,
+      holiday_type: holidayType,
       title,
-      recorded_count: attCountMap.get(iso) || 0,
+      remarks: ov?.remarks || "",
+      recorded_count: recCnt,
+      eligible_count: eligibleCount,
+      attendance_state: attendanceState,
     });
   }
+
+  // Employee-specific working days using Date of Joining and Last Working Date
+  const employeeWorkingDays = activeEmps
+    .map((emp) => {
+      let empWork = 0;
+      for (const dayInfo of days) {
+        if (dayInfo.day_type !== "Working Day") continue;
+        if (emp.date_of_joining && dayInfo.date < emp.date_of_joining) continue;
+        if (emp.employee_status === "Resigned") {
+          if (emp.last_working_date && dayInfo.date > emp.last_working_date) continue;
+          if (!emp.last_working_date) continue;
+        }
+        empWork += 1;
+      }
+      return {
+        employee_pk: emp.id,
+        employee_id: emp.employee_id,
+        full_name: emp.full_name,
+        department: emp.department || "",
+        date_of_joining: emp.date_of_joining,
+        last_working_date: emp.last_working_date || null,
+        working_days: empWork,
+      };
+    })
+    .filter((e) => e.working_days > 0 || e.date_of_joining?.startsWith(prefix));
+
+  const holidayEntries = db
+    .prepare("SELECT * FROM hr_calendarday WHERE day_type IN ('Holiday', 'Weekly Off') ORDER BY date DESC LIMIT 100")
+    .all();
 
   res.json({
     year,
     month,
     first_weekday: new Date(year, month - 1, 1).getDay(),
-    summary: { total_days: daysInMonth, working_days: workingDays, holidays, weekly_offs: weeklyOffs },
+    weekly_off_days: [...weeklyOffSet],
+    summary: {
+      total_days: daysInMonth,
+      sundays,
+      weekly_offs: weeklyOffs,
+      holidays,
+      working_days: workingDays,
+    },
     days,
+    employee_working_days: employeeWorkingDays,
+    holiday_entries: holidayEntries,
   });
 });
 
@@ -182,7 +270,9 @@ router.post("/calendar", requireAdmin, (req, res) => {
   const db = getDb();
   const dateStr = String(req.body?.date || "").slice(0, 10);
   const dayType = String(req.body?.day_type || "Working Day").trim();
+  const holidayType = String(req.body?.holiday_type || (dayType === "Holiday" ? "Company Holiday" : dayType)).trim();
   const title = String(req.body?.title || "").trim();
+  const remarks = String(req.body?.remarks || "").trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
     res.status(400).json({ error: "Valid YYYY-MM-DD date is required." });
     return;
@@ -194,12 +284,45 @@ router.post("/calendar", requireAdmin, (req, res) => {
   const now = nowIso();
   const existing = db.prepare("SELECT id FROM hr_calendarday WHERE date = ?").get(dateStr) as { id: number } | undefined;
   if (existing) {
-    db.prepare("UPDATE hr_calendarday SET day_type = ?, title = ?, updated_at = ? WHERE id = ?").run(dayType, title, now, existing.id);
+    db.prepare("UPDATE hr_calendarday SET day_type = ?, holiday_type = ?, title = ?, remarks = ?, updated_at = ? WHERE id = ?").run(
+      dayType,
+      holidayType,
+      title,
+      remarks,
+      now,
+      existing.id
+    );
   } else {
-    db.prepare("INSERT INTO hr_calendarday (date, day_type, title, updated_at) VALUES (?, ?, ?, ?)").run(dateStr, dayType, title, now);
+    db.prepare("INSERT INTO hr_calendarday (date, day_type, holiday_type, title, remarks, updated_at) VALUES (?, ?, ?, ?, ?, ?)").run(
+      dateStr,
+      dayType,
+      holidayType,
+      title,
+      remarks,
+      now
+    );
   }
   logAudit(req.hrUser, "UPDATE", "CalendarDay", dateStr, `Set ${dateStr} as ${dayType}${title ? ` (${title})` : ""}`);
   res.json({ ok: true });
+});
+
+router.delete("/calendar/:date", requireAdmin, (req, res) => {
+  const db = getDb();
+  const dateStr = String(req.params.date || "").slice(0, 10);
+  db.prepare("DELETE FROM hr_calendarday WHERE date = ?").run(dateStr);
+  logAudit(req.hrUser, "DELETE", "CalendarDay", dateStr, `Removed calendar override for ${dateStr}`);
+  res.json({ ok: true });
+});
+
+router.put("/weekly-offs", requireAdmin, (req, res) => {
+  const db = getDb();
+  const arr = Array.isArray(req.body?.weekly_off_days) ? req.body.weekly_off_days : [0];
+  const normalized = [...new Set(arr.map((n: any) => Number(n)).filter((n: number) => !Number.isNaN(n) && n >= 0 && n <= 6))];
+  if (normalized.length === 0) normalized.push(0);
+  const val = normalized.join(",");
+  db.prepare("UPDATE hr_systemsetting SET weekly_off_days = ?, updated_at = ? WHERE id = 1").run(val, nowIso());
+  logAudit(req.hrUser, "UPDATE", "SystemSetting", 1, `Updated Weekly Off weekdays: ${val}`);
+  res.json({ ok: true, weekly_off_days: normalized });
 });
 
 router.put("/:id", requireAdmin, (req, res) => {
@@ -213,11 +336,41 @@ router.put("/:id", requireAdmin, (req, res) => {
   const statusVal = String(req.body?.attendance_status || existing.attendance_status).trim();
   const derived = deriveLeaveFields(statusVal, String(req.body?.day_mode || existing.day_mode), String(req.body?.leave_type ?? existing.leave_type));
   const remarks = String(req.body?.remarks ?? existing.remarks).trim();
+  const correctionReason = String(req.body?.correction_reason || remarks || "Previous-date attendance correction").trim();
+  const year = Number(String(existing.date).slice(0, 4)) || new Date().getFullYear();
+
+  // When changing to Comp Off, verify eligible unexpired Comp Off balance exists (excluding this record's own previous Comp Off if any)
+  if ((statusVal === "Comp Off" || statusVal === "Half Day Comp Off") && existing.attendance_status !== statusVal) {
+    const reqDays = statusVal === "Half Day Comp Off" ? 0.5 : 1.0;
+    const prevCo = existing.attendance_status === "Comp Off" ? 1.0 : existing.attendance_status === "Half Day Comp Off" ? 0.5 : 0;
+    const netNeed = Math.max(0, reqDays - prevCo);
+    if (netNeed > 0) {
+      const chk = checkLeaveShortfall(existing.employee_id, "Comp Off", netNeed, year);
+      if (chk.insufficient) {
+        res.status(400).json({ error: `Insufficient unexpired Comp Off balance (${chk.balance || 0} available, ${netNeed} needed).` });
+        return;
+      }
+    }
+  }
+
   db.prepare(
     `UPDATE hr_dailyattendance SET attendance_status = ?, leave_type = ?, day_mode = ?, day_fraction = ?, remarks = ?, updated_by_id = ?, updated_at = ? WHERE id = ?`
   ).run(statusVal, derived.leaveType, derived.dayMode, derived.dayFraction, remarks, req.hrUser!.id, nowIso(), attId);
   syncAttendanceSideEffects(attId, req.hrUser!.id);
-  logAudit(req.hrUser, "UPDATE", "DailyAttendance", attId, `Edited attendance #${attId} (${statusVal})`);
+  refreshSavedMonthlyStatementIfAny(year, Number(String(existing.date).slice(5, 7)));
+
+  const prevLabel = `${existing.attendance_status} (${existing.day_mode})`;
+  const nextLabel = `${statusVal} (${derived.dayMode})`;
+  logRecordCorrection(req.hrUser, {
+    moduleName: "Daily Attendance",
+    recordId: attId,
+    employeeId: existing.employee_id,
+    targetDate: existing.date,
+    previousValue: prevLabel,
+    updatedValue: nextLabel,
+    reason: correctionReason,
+  });
+  logAudit(req.hrUser, "UPDATE", "DailyAttendance", attId, `Edited attendance #${attId} (${prevLabel} -> ${nextLabel})`);
   res.json({ ok: true });
 });
 

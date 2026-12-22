@@ -21,16 +21,14 @@ export function SectionTabs({
   );
 }
 
-export function EmployeesTabs({ active }: { active: "directory" | "resigned" | "documents" | "salary" }) {
+export function EmployeesTabs({ active }: { active: "directory" | "resigned" }) {
   const { user } = useAuth();
   const p = user?.permissions;
   return (
     <SectionTabs
       tabs={[
         { label: "Employee Directory", href: "/employees", active: active === "directory", show: Boolean(p?.employees) },
-        { label: "Resigned & Exit", href: "/resigned", active: active === "resigned", show: Boolean(p?.resigned) },
-        { label: "Employee Documents", href: "/documents", active: active === "documents", show: Boolean(p?.documents) },
-        { label: "Salary Details", href: "/salary", active: active === "salary", show: Boolean(user?.is_admin) },
+        { label: "Resigned Employees", href: "/resigned", active: active === "resigned", show: Boolean(p?.resigned) },
       ]}
     />
   );
@@ -41,7 +39,7 @@ export function AttendanceTabs({ active }: { active: "daily" | "calendar" }) {
     <SectionTabs
       tabs={[
         { label: "Daily Attendance", href: "/attendance", active: active === "daily" },
-        { label: "Holidays & Working Days", href: "/attendance/calendar", active: active === "calendar" },
+        { label: "Monthly Calendar & Holidays", href: "/attendance/calendar", active: active === "calendar" },
       ]}
     />
   );
@@ -53,9 +51,9 @@ export function LeaveTabs({ active }: { active: "leaves" | "comp_off" | "lop" })
   return (
     <SectionTabs
       tabs={[
-        { label: "Leave Records", href: "/leaves", active: active === "leaves", show: Boolean(p?.leave) },
+        { label: "Leave Records (CL)", href: "/leaves", active: active === "leaves", show: Boolean(p?.leave) },
         { label: "Comp Off", href: "/comp-off", active: active === "comp_off", show: Boolean(p?.comp_off) },
-        { label: "Loss of Pay (LOP)", href: "/lop", active: active === "lop", show: Boolean(p?.lop) },
+        { label: "LOP", href: "/lop", active: active === "lop", show: Boolean(p?.lop) },
       ]}
     />
   );
@@ -68,7 +66,7 @@ export function ReportsTabs({ active }: { active: "statement" | "monthly" | "ann
         { label: "Monthly HR Statement", href: "/reports/monthly-statement", active: active === "statement" },
         { label: "Monthly Attendance", href: "/reports/monthly", active: active === "monthly" },
         { label: "Annual Summary", href: "/reports/annual", active: active === "annual" },
-        { label: "Reports & Downloads", href: "/reports", active: active === "hub" },
+        { label: "All Reports", href: "/reports", active: active === "hub" },
       ]}
     />
   );
@@ -77,14 +75,15 @@ export function ReportsTabs({ active }: { active: "statement" | "monthly" | "ann
 export function SettingsTabs({
   active,
 }: {
-  active: "users" | "leave_config" | "backup" | "recycle" | "import";
+  active: "users" | "holidays" | "leave_config" | "backup" | "recycle" | "import";
 }) {
   const { recycleBinCount } = useAuth();
   return (
     <SectionTabs
       tabs={[
-        { label: "Users & System", href: "/settings", active: active === "users" },
-        { label: "Leave Configuration", href: "/settings/leave-configuration", active: active === "leave_config" },
+        { label: "Users & Security", href: "/settings", active: active === "users" },
+        { label: "Holiday Calendar", href: "/settings/holidays", active: active === "holidays" },
+        { label: "Leave & Comp Off Policy", href: "/settings/leave-configuration", active: active === "leave_config" },
         { label: "Backup & Restore", href: "/backup", active: active === "backup" },
         { label: `Recycle Bin${recycleBinCount ? ` (${recycleBinCount})` : ""}`, href: "/settings/recycle-bin", active: active === "recycle" },
         { label: "Excel Import", href: "/import-export", active: active === "import" },

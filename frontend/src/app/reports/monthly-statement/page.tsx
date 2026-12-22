@@ -283,6 +283,10 @@ export default function MonthlyHRStatementPage() {
           </div>
           <div style={{ textAlign: "right", fontWeight: 700, marginTop: 24, paddingRight: 32 }}>Signature</div>
         </div>
+        <div className="no-print" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 14 }}>
+          <a href={`/api/reports/monthly-statement?year=${year}&month=${month}&export=excel`} className="btn btn-primary btn-sm">Download Excel</a>
+          <a href={`/api/reports/monthly-statement?year=${year}&month=${month}&export=pdf`} className="btn btn-navy btn-sm">Download PDF</a>
+        </div>
       </div>
 
       {(data?.saved_history || []).length > 0 && (

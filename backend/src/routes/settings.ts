@@ -42,16 +42,22 @@ router.get("/", requireAdmin, (_req, res) => {
 router.put("/system", requireAdmin, (req, res) => {
   const db = getDb();
   const b = req.body || {};
+  const weeklyOffDays = Array.isArray(b.weekly_off_days)
+    ? b.weekly_off_days.map((d: any) => String(d)).join(",")
+    : String(b.weekly_off_days ?? "0").trim() || "0";
+  const compOffExpiry = Math.max(0, Number(b.comp_off_expiry_days ?? 90));
   db.prepare(
-    `UPDATE hr_systemsetting SET company_name=?, session_timeout_minutes=?, auto_backup_enabled=?, custom_backup_dir=?, updated_at=? WHERE id=1`
+    `UPDATE hr_systemsetting SET company_name=?, session_timeout_minutes=?, auto_backup_enabled=?, custom_backup_dir=?, weekly_off_days=?, comp_off_expiry_days=?, updated_at=? WHERE id=1`
   ).run(
     String(b.company_name || "Torii Minds LLP").trim(),
     Math.max(5, Number(b.session_timeout_minutes || 30)),
     b.auto_backup_enabled ? 1 : 0,
     String(b.custom_backup_dir || "").trim(),
+    weeklyOffDays,
+    compOffExpiry,
     nowIso()
   );
-  logAudit(req.hrUser, "UPDATE", "SystemSetting", 1, "Updated system settings");
+  logAudit(req.hrUser, "UPDATE", "SystemSetting", 1, `Updated system settings (weekly offs=${weeklyOffDays}, comp off expiry=${compOffExpiry}d)`);
   res.json({ ok: true });
 });
 

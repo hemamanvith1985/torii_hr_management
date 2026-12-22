@@ -15,6 +15,7 @@ export default function DashboardPage() {
   const currentYear = new Date().getFullYear();
   const [year, setYear] = useState(currentYear);
   const [data, setData] = useState<any>(null);
+  const [eventTab, setEventTab] = useState<"birthdays" | "anniversaries">("birthdays");
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -47,7 +48,8 @@ export default function DashboardPage() {
 
       {data && (
         <>
-          <section className="kpi-grid" aria-label="HR Summary">
+          {/* 8 Essential Compact Summary Cards */}
+          <section className="kpi-grid kpi-grid-4" aria-label="HR Summary">
             <Link href="/employees" className="kpi-card">
               <div className="kpi-label">Total Employees</div>
               <div className="kpi-value">{data.kpis.total_employees}</div>
@@ -69,27 +71,20 @@ export default function DashboardPage() {
               <div className="kpi-value">{data.kpis.on_leave_today}</div>
             </Link>
             <Link href="/leaves" className="kpi-card">
-              <div className="kpi-label">CL Taken ({year})</div>
-              <div className="kpi-value">{fmtNum(data.kpis.cl_taken)}</div>
-            </Link>
-            <Link href="/comp-off" className="kpi-card">
-              <div className="kpi-label">Comp Off Availed</div>
-              <div className="kpi-value">{fmtNum(data.kpis.comp_off_availed)}</div>
+              <div className="kpi-label">Permission Leave Today</div>
+              <div className="kpi-value">{data.kpis.permission_today || 0}</div>
             </Link>
             <Link href="/lop" className="kpi-card red">
-              <div className="kpi-label">Total LOP Days</div>
+              <div className="kpi-label">LOP Days ({year})</div>
               <div className="kpi-value">{fmtNum(data.kpis.lop_days)}</div>
             </Link>
             <Link href="/documents" className="kpi-card amber">
               <div className="kpi-label">Pending Documents</div>
               <div className="kpi-value">{data.kpis.pending_docs}</div>
             </Link>
-            <Link href="/employees" className="kpi-card">
-              <div className="kpi-label">New Joiners (30d)</div>
-              <div className="kpi-value">{data.kpis.new_joiners}</div>
-            </Link>
           </section>
 
+          {/* Quick Actions */}
           <div className="quick-actions-bar no-print">
             <span style={{ fontSize: 12.5, fontWeight: 700, color: "var(--muted-text)", textTransform: "uppercase" }}>
               Quick Actions
@@ -107,7 +102,7 @@ export default function DashboardPage() {
                 <CalendarPlus size={14} /> Record Leave
               </Link>
               <Link href="/reports/monthly-statement" className="btn btn-outline btn-sm">
-                <FileSpreadsheet size={14} /> Monthly HR Statement
+                <FileSpreadsheet size={14} /> Generate Monthly Report
               </Link>
             </div>
           </div>
@@ -117,7 +112,7 @@ export default function DashboardPage() {
               <div className="card-header">
                 <h2 className="card-title">Monthly Attendance &amp; Leave ({year})</h2>
               </div>
-              <div className="chart-box" style={{ height: 230 }}>
+              <div className="chart-box" style={{ height: 220 }}>
                 <GroupedBarChart
                   labels={data.charts.monthLabels}
                   theme={theme}
@@ -132,7 +127,7 @@ export default function DashboardPage() {
 
             <div className="card" style={{ marginBottom: 0 }}>
               <div className="card-header">
-                <h2 className="card-title">Leave Breakdown &amp; Staff Status</h2>
+                <h2 className="card-title">Leave Utilisation &amp; Status</h2>
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                 <div className="chart-box" style={{ height: 220 }}>
@@ -145,23 +140,33 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          {/* One compact Birthdays & Work Anniversaries section */}
-          <div className="card">
-            <div className="card-header">
-              <h2 className="card-title">Birthdays &amp; Work Anniversaries (Next 45 Days)</h2>
-              {data.kpis.pending_attendance_today > 0 && (
-                <Link href="/attendance" className="badge badge-amber">
-                  {data.kpis.pending_attendance_today} Pending Attendance Today
-                </Link>
-              )}
-            </div>
+          {/* One compact Upcoming Events Card (Two Tabs: Upcoming Birthdays | Work Anniversaries) + Notifications */}
+          <div className="grid-2">
+            <div className="card" style={{ marginBottom: 0 }}>
+              <div className="card-header">
+                <h2 className="card-title">Upcoming Events</h2>
+                <div style={{ display: "flex", gap: 6 }}>
+                  <button
+                    type="button"
+                    className={`profile-tab-btn${eventTab === "birthdays" ? " active" : ""}`}
+                    onClick={() => setEventTab("birthdays")}
+                  >
+                    Upcoming Birthdays ({data.upcoming_birthdays?.length || 0})
+                  </button>
+                  <button
+                    type="button"
+                    className={`profile-tab-btn${eventTab === "anniversaries" ? " active" : ""}`}
+                    onClick={() => setEventTab("anniversaries")}
+                  >
+                    Work Anniversaries ({data.upcoming_anniversaries?.length || 0})
+                  </button>
+                </div>
+              </div>
 
-            <div className="grid-2">
-              <div className="inner-panel" style={{ marginBottom: 0 }}>
-                <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 8 }}>Upcoming Birthdays</div>
-                {(data.upcoming_birthdays || []).length ? (
+              {eventTab === "birthdays" && (
+                (data.upcoming_birthdays || []).length ? (
                   <ul className="event-list">
-                    {data.upcoming_birthdays.slice(0, 5).map((ev: any) => (
+                    {data.upcoming_birthdays.slice(0, 6).map((ev: any) => (
                       <li key={ev.employee_pk}>
                         <Link href={`/employees/${ev.employee_pk}`}><strong>{ev.full_name}</strong></Link>
                         <span className="badge badge-green">{fmtDate(ev.event_date)} {ev.days_left === 0 ? "(Today)" : `(${ev.days_left}d)`}</span>
@@ -169,28 +174,73 @@ export default function DashboardPage() {
                     ))}
                   </ul>
                 ) : (
-                  <p style={{ color: "var(--muted-text)", fontSize: 12.5, margin: 0 }}>No upcoming birthdays in the next 45 days.</p>
-                )}
-              </div>
+                  <p style={{ color: "var(--muted-text)", fontSize: 13, margin: 0 }}>No upcoming birthdays in the next 45 days.</p>
+                )
+              )}
 
-              <div className="inner-panel" style={{ marginBottom: 0 }}>
-                <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 8 }}>Work Anniversaries</div>
-                {(data.upcoming_anniversaries || []).length ? (
+              {eventTab === "anniversaries" && (
+                (data.upcoming_anniversaries || []).length ? (
                   <ul className="event-list">
-                    {data.upcoming_anniversaries.slice(0, 5).map((ev: any) => (
+                    {data.upcoming_anniversaries.slice(0, 6).map((ev: any) => (
                       <li key={ev.employee_pk}>
                         <div>
                           <Link href={`/employees/${ev.employee_pk}`}><strong>{ev.full_name}</strong></Link>
-                          <span style={{ fontSize: 12, color: "var(--muted-text)", marginLeft: 6 }}>({ev.years_count} Yr)</span>
+                          <div style={{ fontSize: 11.5, color: "var(--muted-text)" }}>
+                            {ev.years_count} Year{ev.years_count === 1 ? " (Completing 1 Year — 12 Annual CL Date)" : "s"} • Annual CL: {fmtDate(ev.annual_cl_credit_date)}
+                          </div>
                         </div>
-                        <span className="badge badge-blue">{fmtDate(ev.event_date)} {ev.days_left === 0 ? "(Today)" : `(${ev.days_left}d)`}</span>
+                        <span className="badge badge-blue">{fmtDate(ev.event_date)} ({ev.days_left === 0 ? "Today" : `${ev.days_left}d`})</span>
                       </li>
                     ))}
                   </ul>
                 ) : (
-                  <p style={{ color: "var(--muted-text)", fontSize: 12.5, margin: 0 }}>No upcoming work anniversaries in the next 45 days.</p>
-                )}
+                  <p style={{ color: "var(--muted-text)", fontSize: 13, margin: 0 }}>No work anniversaries in the next 45 days.</p>
+                )
+              )}
+            </div>
+
+            <div className="card" style={{ marginBottom: 0 }}>
+              <div className="card-header">
+                <h2 className="card-title">Notifications &amp; Expiry Alerts</h2>
               </div>
+
+              {(data.upcoming_comp_off_expiries || []).length > 0 && (
+                <div style={{ marginBottom: 12 }}>
+                  <div style={{ fontSize: 12, fontWeight: 700, color: "var(--danger)", marginBottom: 6 }}>
+                    Comp Off Expiring Soon (Next 14 Days)
+                  </div>
+                  <ul className="event-list">
+                    {data.upcoming_comp_off_expiries.slice(0, 4).map((c: any) => (
+                      <li key={c.id}>
+                        <Link href="/comp-off"><strong>{c.full_name}</strong> ({fmtNum(c.remaining_days)}d)</Link>
+                        <span className="badge badge-red">Expires {fmtDate(c.expiry_date)} ({c.days_left}d)</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {(data.upcoming_cl_credits || []).length > 0 ? (
+                <div>
+                  <div style={{ fontSize: 12, fontWeight: 700, color: "var(--muted-text)", marginBottom: 6 }}>
+                    Upcoming CL Credits
+                  </div>
+                  <ul className="event-list">
+                    {data.upcoming_cl_credits.slice(0, 4).map((ev: any) => (
+                      <li key={ev.employee_pk}>
+                        <Link href={`/leaves/employee/${ev.employee_pk}`}><strong>{ev.full_name}</strong> ({ev.credit_method})</Link>
+                        <span className="badge badge-blue">{fmtDate(ev.credit_date)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : (data.upcoming_comp_off_expiries || []).length === 0 ? (
+                <p style={{ color: "var(--muted-text)", fontSize: 13, margin: 0 }}>
+                  {data.kpis.pending_attendance_today > 0
+                    ? `${data.kpis.pending_attendance_today} employee(s) pending daily attendance today.`
+                    : "No upcoming Comp Off expiries or urgent alerts."}
+                </p>
+              ) : null}
             </div>
           </div>
         </>

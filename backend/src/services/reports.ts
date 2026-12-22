@@ -22,10 +22,14 @@ export const REPORT_CATALOG = [
   { key: "annual_cl_credit", label: "Annual CL Credit Report", adminOnly: false },
   { key: "overall_leave_history", label: "Overall Leave History Report", adminOnly: false },
   { key: "comp_off", label: "Comp Off Report", adminOnly: false },
+  { key: "comp_off_expiry", label: "Comp Off Expiry Report", adminOnly: false },
   { key: "lop", label: "LOP Report", adminOnly: false },
+  { key: "hourly_permission", label: "Hourly Permission Report", adminOnly: false },
+  { key: "monthly_permission_hours", label: "Monthly Permission Hours Report", adminOnly: false },
   { key: "active_employees", label: "Active Employee Report", adminOnly: false },
   { key: "resigned_employees", label: "Resigned Employee Report", adminOnly: false },
   { key: "salary", label: "Salary Report (Admin Only)", adminOnly: true },
+  { key: "employee_documents", label: "Employee Documents Report", adminOnly: false },
   { key: "pending_documents", label: "Pending Documents Report", adminOnly: false },
 ] as const;
 
@@ -212,21 +216,33 @@ export function generateReportDataset(reportKey: string, params: ReportFilterPar
   if (reportKey === "employee_master" || reportKey === "active_employees") {
     const emps = filterEmployees(params, reportKey === "active_employees" ? "Active" : undefined);
     const headers = [
-      "Employee ID", "Faculty ID", "Full Name", "Department", "Designation",
-      "Date of Joining", "Date of Birth", "Gender", "Employment Type",
-      "Location", "Status", "Mobile", "Torii Email", "College Email",
+      "Sl. No.", "Faculty ID", "Staff Full Name", "Title", "First Name", "Surname",
+      "Designation", "Department Name", "Date of Birth", "Date of Joining", "Father Name", "Gender",
+      "Religion", "Caste", "Category", "PG Stream", "PG Course", "PG University", "PG Year of Passing",
+      "UG Stream", "UG Course/Branch/Combination", "UG University", "UG Year of Passing", "Others",
+      "Teaching Experience (Years)", "Industry Experience (Years)", "Research Experience (Years)", "Any Other Experience (Years)",
+      "Mobile Number", "E-Mail (NCET Mail ID)", "E-Mail (Gmail ID)", "E-Mail (Torii Mail ID)", "Address",
     ];
     if (isAdmin && reportKey === "employee_master") {
-      headers.push("PAN", "Aadhaar", "PF/NPS", "Bank Name", "IFSC");
+      headers.push(
+        "PAN Number", "Latest PF/NPS Number", "Aadhaar Number", "LinkedIn Profile Link",
+        "Pay Scale", "Bank A/C Number", "Bank Name", "Bank Branch Name", "IFSC Code"
+      );
     }
-    const rows = emps.map((e) => {
+    const rows = emps.map((e, i) => {
       const base = [
-        e.employee_id, e.faculty_id || "—", e.full_name, e.department || "—", e.designation || "—",
-        fmtDateDisplay(e.date_of_joining), fmtDateDisplay(e.date_of_birth), e.gender || "—", e.employment_type || "—",
-        e.working_location || "—", e.employee_status, e.mobile_number || "—", e.torii_email || "—", e.college_email || "—",
+        String(i + 1), e.faculty_id || e.employee_id || "—", e.full_name, e.title || "", e.first_name || "", e.last_name || "",
+        e.designation || "—", e.department || "—", fmtDateDisplay(e.date_of_birth), fmtDateDisplay(e.date_of_joining), e.father_name || "", e.gender || "",
+        e.religion || "", e.caste || "", e.category || "", e.pg_stream || "", e.pg_qualification || "", e.pg_university || "", e.pg_passing_year || "",
+        e.ug_stream || "", e.ug_qualification || "", e.ug_university || "", e.ug_passing_year || "", e.additional_qualifications || "",
+        e.teaching_experience_years || "", e.industry_experience_years || "", e.research_experience_years || "", e.other_experience_years || "",
+        e.mobile_number || "—", e.college_email || "—", e.personal_email || "—", e.torii_email || "—", e.address || "",
       ];
       if (isAdmin && reportKey === "employee_master") {
-        base.push(e.pan_number || "—", e.aadhaar_number || "—", e.pf_nps_number || "—", e.bank_name || "—", e.ifsc_code || "—");
+        base.push(
+          e.pan_number || "—", e.pf_nps_number || "—", e.aadhaar_number || "—", e.linkedin_url || "",
+          e.salary_notes || "", e.bank_account_details || "—", e.bank_name || "—", e.bank_branch || "—", e.ifsc_code || "—"
+        );
       }
       return base;
     });
@@ -511,8 +527,71 @@ export function generateReportDataset(reportKey: string, params: ReportFilterPar
     };
   }
 
-  if (reportKey === "pending_documents") {
-    const clauses = ["d.status = 'Pending'"];
+  if (reportKey === "comp_off_expiry") {
+    const clauses = ["e.is_deleted = 0", "c.expiry_date IS NOT NULL", "c.expiry_date != ''"];
+    const args: any[] = [];
+    if (params.employee_name?.trim()) {
+      clauses.push("e.full_name LIKE ?");
+      args.push(`%${params.employee_name.trim()}%`);
+    }
+    const rows = db
+      .prepare(
+        `SELECT c.*, e.employee_id AS emp_code, e.full_name, e.department
+         FROM hr_compoffrecord c JOIN hr_employee e ON e.id = c.employee_id
+         WHERE ${clauses.join(" AND ")} ORDER BY c.expiry_date ASC`
+      )
+      .all(...args) as Array<any>;
+    return {
+      title: "Comp Off Expiry Report",
+      headers: ["Employee ID", "Employee Name", "Worked Date", "Holiday Type", "Purpose of Work", "Earned", "Utilised", "Remaining", "Expiry Date", "Status"],
+      rows: rows.map((r) => {
+        const rem = Math.max(0, round2(Number(r.comp_off_earned || 0) - Number(r.comp_off_utilised || 0)));
+        const st = Number(r.comp_off_utilised || 0) >= Number(r.comp_off_earned || 0) ? "Utilised" : todayStr > r.expiry_date ? "Expired" : "Available";
+        return [
+          r.emp_code, r.full_name, fmtDateDisplay(r.worked_date), r.holiday_type || "—", r.purpose_of_work || "—",
+          fmtNum(r.comp_off_earned), fmtNum(r.comp_off_utilised), fmtNum(rem), fmtDateDisplay(r.expiry_date), st,
+        ];
+      }),
+    };
+  }
+
+  if (reportKey === "hourly_permission" || reportKey === "monthly_permission_hours") {
+    const f = buildRecordFilterWhere("p", "permission_date", params);
+    const items = db
+      .prepare(
+        `SELECT p.*, e.employee_id AS emp_code, e.full_name, e.department
+         FROM hr_hourlypermission p JOIN hr_employee e ON e.id = p.employee_id
+         ${f.where ? f.where + " AND p.is_deleted = 0" : "WHERE p.is_deleted = 0"}
+         ORDER BY p.permission_date DESC, p.from_time DESC`
+      )
+      .all(...f.args) as Array<any>;
+    if (reportKey === "monthly_permission_hours") {
+      const grp = new Map<string, { emp_code: string; full_name: string; department: string; count: number; mins: number }>();
+      for (const p of items) {
+        const k = p.emp_code;
+        const cur = grp.get(k) || { emp_code: p.emp_code, full_name: p.full_name, department: p.department || "—", count: 0, mins: 0 };
+        cur.count += 1;
+        cur.mins += Number(p.duration_minutes || 0);
+        grp.set(k, cur);
+      }
+      return {
+        title: `Monthly Permission Hours Report (${MONTH_NAMES[month - 1]} ${year})`,
+        headers: ["Employee ID", "Employee Name", "Department", "Permissions Taken", "Total Minutes", "Total Permission Hours"],
+        rows: [...grp.values()].map((g) => [g.emp_code, g.full_name, g.department, String(g.count), String(g.mins), fmtNum(round2(g.mins / 60))]),
+      };
+    }
+    return {
+      title: "Hourly Permission Report",
+      headers: ["Employee ID", "Employee Name", "Permission Date", "Permission Type", "From Time", "To Time", "Duration (Mins)", "Duration (Hours)", "Reason", "Remarks"],
+      rows: items.map((p) => [
+        p.emp_code, p.full_name, fmtDateDisplay(p.permission_date), p.permission_type,
+        p.from_time, p.to_time, String(p.duration_minutes), fmtNum(round2(p.duration_minutes / 60)), p.reason || "", p.remarks || "",
+      ]),
+    };
+  }
+
+  if (reportKey === "pending_documents" || reportKey === "employee_documents") {
+    const clauses = reportKey === "pending_documents" ? ["d.status = 'Pending'"] : ["1=1"];
     const args: any[] = [];
     if (params.employee_name?.trim()) {
       clauses.push("e.full_name LIKE ?");
@@ -534,7 +613,7 @@ export function generateReportDataset(reportKey: string, params: ReportFilterPar
       )
       .all(...args) as Array<any>;
     return {
-      title: "Pending Documents Report",
+      title: reportKey === "employee_documents" ? "Employee Documents Report" : "Pending Documents Report",
       headers: ["Employee ID", "Employee Name", "Department", "Document Category", "Document Title", "Status", "Remarks"],
       rows: items.map((d) => [d.emp_code, d.full_name, d.department || "—", d.category, d.document_title, d.status, d.remarks || ""]),
     };

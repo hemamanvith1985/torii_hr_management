@@ -9,12 +9,12 @@ import {
   CalendarCheck,
   CalendarDays,
   BarChart3,
+  FolderOpen,
+  CreditCard,
   Settings,
   LogOut,
   PanelLeftClose,
   PanelLeftOpen,
-  Sun,
-  Moon,
 } from "lucide-react";
 import { useAuth } from "./AuthContext";
 
@@ -79,7 +79,7 @@ export function AppShell({ pageTitle, children }: { pageTitle: string; children:
   };
 
   const perms = user?.permissions;
-  const employeesActive = isActive("/employees") || isActive("/resigned") || isActive("/documents") || isActive("/salary");
+  const employeesActive = isActive("/employees") || isActive("/resigned");
   const attendanceActive = isActive("/attendance");
   const leaveActive = isActive("/leaves") || isActive("/comp-off") || isActive("/lop");
   const reportsActive = isActive("/reports");
@@ -101,7 +101,7 @@ export function AppShell({ pageTitle, children }: { pageTitle: string; children:
             </Link>
           )}
 
-          {(perms?.employees || perms?.resigned || perms?.documents || user?.is_admin) && (
+          {(perms?.employees || perms?.resigned) && (
             <Link href="/employees" className={`nav-item${employeesActive ? " active" : ""}`} title="Employees">
               <span className="nav-icon"><Users size={17} /></span>
               <span className="nav-label">Employees</span>
@@ -109,9 +109,9 @@ export function AppShell({ pageTitle, children }: { pageTitle: string; children:
           )}
 
           {perms?.attendance && (
-            <Link href="/attendance" className={`nav-item${attendanceActive ? " active" : ""}`} title="Attendance">
+            <Link href="/attendance" className={`nav-item${attendanceActive ? " active" : ""}`} title="Daily Attendance">
               <span className="nav-icon"><CalendarCheck size={17} /></span>
-              <span className="nav-label">Attendance</span>
+              <span className="nav-label">Daily Attendance</span>
             </Link>
           )}
 
@@ -129,11 +129,25 @@ export function AppShell({ pageTitle, children }: { pageTitle: string; children:
             </Link>
           )}
 
-          {user?.is_admin && (
-            <Link href="/settings" className={`nav-item${settingsActive ? " active" : ""}`} title="Settings">
-              <span className="nav-icon"><Settings size={17} /></span>
-              <span className="nav-label">Settings</span>
+          {perms?.documents && (
+            <Link href="/documents" className={`nav-item${isActive("/documents") ? " active" : ""}`} title="Employee Documents">
+              <span className="nav-icon"><FolderOpen size={17} /></span>
+              <span className="nav-label">Employee Documents</span>
             </Link>
+          )}
+
+          {user?.is_admin && (
+            <>
+              <Link href="/salary" className={`nav-item${isActive("/salary") ? " active" : ""}`} title="Salary Details">
+                <span className="nav-icon"><CreditCard size={17} /></span>
+                <span className="nav-label">Salary Details</span>
+              </Link>
+
+              <Link href="/settings" className={`nav-item${settingsActive ? " active" : ""}`} title="Settings">
+                <span className="nav-icon"><Settings size={17} /></span>
+                <span className="nav-label">Settings</span>
+              </Link>
+            </>
           )}
         </nav>
 
@@ -164,15 +178,16 @@ export function AppShell({ pageTitle, children }: { pageTitle: string; children:
           </div>
 
           <div className="topbar-right">
-            <button
-              type="button"
-              className="btn btn-outline btn-sm"
-              onClick={() => changeTheme(theme === "dark" ? "light" : "dark")}
-              title="Switch Light / Dark Mode"
+            <select
+              id="themeSelect"
+              className="theme-select"
+              aria-label="Theme Mode"
+              value={theme}
+              onChange={(e) => changeTheme(e.target.value === "dark" ? "dark" : "light")}
             >
-              {theme === "dark" ? <Sun size={13} /> : <Moon size={13} />}
-              <span>{theme === "dark" ? "Light Mode" : "Dark Mode"}</span>
-            </button>
+              <option value="light">Light Mode &#9728;</option>
+              <option value="dark">Dark Mode &#9790;</option>
+            </select>
 
             {user && (
               <div className="user-pill">
@@ -184,7 +199,7 @@ export function AppShell({ pageTitle, children }: { pageTitle: string; children:
             )}
 
             <Link href="/change-password" className="btn btn-outline btn-sm">
-              Password
+              Change Password
             </Link>
           </div>
         </header>

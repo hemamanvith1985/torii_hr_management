@@ -7,6 +7,7 @@ export const ATTENDANCE_STATUS_CHOICES = [
   "Casual Leave (CL)",
   "Earned Leave (EL)",
   "Comp Off",
+  "Half Day Comp Off",
   "Loss of Pay (LOP)",
   "Half Day CL",
   "Half Day LOP",
@@ -27,6 +28,7 @@ export const STATUS_TO_LEAVE_INFO: Record<string, { leaveType: string; days: num
   RH: { leaveType: "RH", days: 1.0 },
   SCL: { leaveType: "SCL", days: 1.0 },
   "Comp Off": { leaveType: "Comp Off", days: 1.0 },
+  "Half Day Comp Off": { leaveType: "Comp Off", days: 0.5 },
 };
 
 export interface LedgerMonthRow {
@@ -81,31 +83,90 @@ export function getCompOffSummary(employeeId: number, asOfDate?: string) {
   const ref = asOfDate || todayIso();
   const rows = db
     .prepare(
-      `SELECT comp_off_earned, comp_off_utilised, expiry_date
+      `SELECT id, worked_date, comp_off_earned, comp_off_utilised, expiry_date
        FROM hr_compoffrecord
-       WHERE employee_id = ? AND approval_status = 'Approved'`
+       WHERE employee_id = ? AND approval_status = 'Approved'
+       ORDER BY worked_date ASC, id ASC`
     )
-    .all(employeeId) as Array<{ comp_off_earned: number; comp_off_utilised: number; expiry_date: string | null }>;
+    .all(employeeId) as Array<{
+      id: number;
+      worked_date: string;
+      comp_off_earned: number;
+      comp_off_utilised: number;
+      expiry_date: string | null;
+    }>;
+
+  const appRow = db
+    .prepare(
+      `SELECT COALESCE(SUM(number_of_days), 0) AS total FROM hr_leaveapplication
+       WHERE employee_id = ? AND leave_type = 'Comp Off' AND approval_status = 'Approved'`
+    )
+    .get(employeeId) as { total: number };
+  let appPool = round2(Number(appRow?.total || 0));
 
   let earned = 0;
-  let utilised = 0;
+  let directUtilised = 0;
   let expired = 0;
   for (const rec of rows) {
     const e = Number(rec.comp_off_earned || 0);
     const u = Number(rec.comp_off_utilised || 0);
     earned += e;
-    utilised += u;
-    if (rec.expiry_date && ref > rec.expiry_date) {
-      expired += Math.max(0, e - u);
+    directUtilised += u;
+    let rem = Math.max(0, round2(e - u));
+    const isExpired = Boolean(rec.expiry_date && ref > rec.expiry_date);
+    if (!isExpired && appPool > 0 && rem > 0) {
+      const consume = Math.min(rem, appPool);
+      rem = round2(rem - consume);
+      appPool = round2(appPool - consume);
+    }
+    if (isExpired) {
+      expired += rem;
     }
   }
+  const utilised = round2(directUtilised + round2(Number(appRow?.total || 0)));
   const balance = Math.max(0, round2(earned - utilised - expired));
   return {
     earned: round2(earned),
-    utilised: round2(utilised),
+    utilised,
     expired: round2(expired),
     balance,
   };
+}
+
+export function getUpcomingCompOffExpiries(asOfDate?: string, daysAhead = 14) {
+  const db = getDb();
+  const ref = asOfDate || todayIso();
+  const refDt = parseIsoDate(ref) || new Date();
+  const limDt = new Date(refDt);
+  limDt.setDate(limDt.getDate() + daysAhead);
+  const limIso = toIsoDate(limDt);
+
+  const rows = db
+    .prepare(
+      `SELECT c.*, e.employee_id AS emp_code, e.full_name, e.department
+       FROM hr_compoffrecord c JOIN hr_employee e ON e.id = c.employee_id
+       WHERE e.is_deleted = 0 AND c.approval_status = 'Approved'
+         AND c.expiry_date IS NOT NULL AND c.expiry_date >= ? AND c.expiry_date <= ?
+         AND (c.comp_off_earned - c.comp_off_utilised) > 0
+       ORDER BY c.expiry_date ASC`
+    )
+    .all(ref, limIso) as Array<Record<string, any>>;
+
+  return rows.map((r) => {
+    const expDt = parseIsoDate(r.expiry_date) || refDt;
+    const daysLeft = Math.round((expDt.getTime() - refDt.getTime()) / 86400000);
+    return {
+      id: r.id,
+      employee_pk: r.employee_id,
+      employee_id: r.emp_code,
+      full_name: r.full_name,
+      department: r.department || "",
+      worked_date: r.worked_date,
+      expiry_date: r.expiry_date,
+      remaining_days: round2(Math.max(0, Number(r.comp_off_earned || 0) - Number(r.comp_off_utilised || 0))),
+      days_left: daysLeft,
+    };
+  });
 }
 
 function getCompOffMonthlyLedger(employeeId: number, year: number): LedgerMonthRow[] {
@@ -275,22 +336,14 @@ export function getEmployeeMonthlyLedger(employeeId: number, leaveType: string, 
 
 export function getEmployeeLeaveBalance(employeeId: number, leaveType: string, year: number, upToMonth = 12) {
   if (leaveType === "Comp Off") {
-    const db = getDb();
     const summary = getCompOffSummary(employeeId);
-    const appRow = db
-      .prepare(
-        `SELECT COALESCE(SUM(number_of_days), 0) AS total FROM hr_leaveapplication
-         WHERE employee_id = ? AND leave_type = 'Comp Off' AND approval_status = 'Approved'`
-      )
-      .get(employeeId) as { total: number };
-    const appUtil = round2(Number(appRow?.total || 0));
     return {
       opening: 0,
       credited: summary.earned,
       available: summary.earned,
-      utilised: round2(summary.utilised + appUtil),
+      utilised: summary.utilised,
       expired: summary.expired,
-      balance: round2(summary.balance - appUtil),
+      balance: summary.balance,
     };
   }
   const ledger = getEmployeeMonthlyLedger(employeeId, leaveType, year);

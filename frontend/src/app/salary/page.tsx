@@ -6,7 +6,6 @@ import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import { ConfirmActionModal } from "@/components/Modal";
 import { ModuleExcelTools } from "@/components/ModuleExcelTools";
-import { EmployeesTabs } from "@/components/SectionTabs";
 import { apiFetch } from "@/lib/api";
 import { fmtDate, fmtNum, todayIsoClient } from "@/lib/format";
 
@@ -58,8 +57,7 @@ export default function SalaryPage() {
   };
 
   return (
-    <AppShell pageTitle="Employees — Salary Details">
-      <EmployeesTabs active="salary" />
+    <AppShell pageTitle="Salary Details">
       {msg && <div className={`alert alert-${msg.type}`}>{msg.text}</div>}
 
       <div className="filter-bar">

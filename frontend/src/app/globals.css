@@ -603,12 +603,18 @@ a:hover {
   margin-bottom: 16px;
 }
 
+.kpi-grid-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
 @media (max-width: 1180px) {
-  .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .kpi-grid,
+  .kpi-grid-4 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 @media (max-width: 720px) {
-  .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kpi-grid,
+  .kpi-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sidebar-collapse-btn, .topbar-search { display: none; }
 }
 
@@ -1892,6 +1898,16 @@ tr:hover td { background: var(--bg-table-hover); }
 .cal-cell.is-off {
   background: var(--info-bg);
   border-color: var(--info-border);
+}
+
+.cal-cell.is-done {
+  background: var(--success-bg);
+  border-color: var(--success);
+}
+
+.cal-cell.is-partial {
+  background: var(--warning-bg);
+  border-color: var(--warning);
 }
 
 .cal-day-num {

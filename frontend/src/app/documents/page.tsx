@@ -5,7 +5,6 @@ import { Download, Pencil, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import { ConfirmActionModal } from "@/components/Modal";
-import { EmployeesTabs } from "@/components/SectionTabs";
 import { apiFetch } from "@/lib/api";
 
 export default function DocumentsPage() {
@@ -70,8 +69,7 @@ export default function DocumentsPage() {
   };
 
   return (
-    <AppShell pageTitle="Employees — Documents">
-      <EmployeesTabs active="documents" />
+    <AppShell pageTitle="Employee Documents">
       {msg && <div className={`alert alert-${msg.type}`}>{msg.text}</div>}
 
       <div className="filter-bar">
