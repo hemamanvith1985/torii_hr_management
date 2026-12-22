@@ -5,6 +5,7 @@ import { Router } from "express";
 import multer from "multer";
 import { getDb, getPaths } from "../db/connection.js";
 import { createBackup, restoreBackupFromFile } from "../services/backup.js";
+import { checkPermanentDeleteDependencies } from "../services/recycleBin.js";
 import { logAudit } from "../utils/audit.js";
 import { requireAdmin } from "../utils/auth.js";
 
@@ -16,8 +17,22 @@ router.get("/", requireAdmin, (_req, res) => {
   const paths = getPaths();
   const sys = db.prepare("SELECT * FROM hr_systemsetting WHERE id = 1").get();
   const history = db.prepare("SELECT * FROM hr_backuphistory ORDER BY created_at DESC LIMIT 40").all();
+  const deletedItems = (
+    db
+      .prepare(
+        `SELECT * FROM hr_recyclebinitem
+         WHERE is_restored = 0 AND is_permanently_deleted = 0
+         ORDER BY deleted_at DESC, id DESC LIMIT 100`
+      )
+      .all() as Array<Record<string, any>>
+  ).map((it) => ({
+    ...it,
+    blockers: checkPermanentDeleteDependencies(it),
+  }));
+
   res.json({
     history,
+    deleted_items: deletedItems,
     sys_settings: sys,
     backups_dir: paths.backupsDir,
     data_dir: paths.dataDir,

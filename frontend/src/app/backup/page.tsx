@@ -1,14 +1,17 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Database, Download, RotateCcw } from "lucide-react";
+import Link from "next/link";
+import { Database, Download, RotateCcw, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
+import { ConfirmActionModal } from "@/components/Modal";
 import { apiFetch } from "@/lib/api";
 import { fmtDate } from "@/lib/format";
+import type { RecycleBinItem } from "@/types/hrms";
 
 export default function BackupRestorePage() {
-  const { user } = useAuth();
+  const { user, refreshAuth } = useAuth();
   const [data, setData] = useState<any>(null);
   const [password, setPassword] = useState("");
   const [includeDocs, setIncludeDocs] = useState(true);
@@ -18,6 +21,13 @@ export default function BackupRestorePage() {
   const [confirmRestore, setConfirmRestore] = useState(false);
   const [restoreFile, setRestoreFile] = useState<File | null>(null);
   const [msg, setMsg] = useState<{ type: "success" | "danger"; text: string } | null>(null);
+  const [binConfirm, setBinConfirm] = useState<{ open: boolean; itemId: number; mode: "restore" | "purge"; title: string; msg: string }>({
+    open: false,
+    itemId: 0,
+    mode: "restore",
+    title: "",
+    msg: "",
+  });
 
   const load = async () => {
     setData(await apiFetch("/api/backup"));
@@ -64,6 +74,22 @@ export default function BackupRestorePage() {
       setMsg({ type: "danger", text: err?.message || "Restore failed." });
     }
   };
+
+  const handleBinAction = async () => {
+    const { itemId, mode } = binConfirm;
+    setBinConfirm((s) => ({ ...s, open: false }));
+    try {
+      const url = mode === "restore" ? `/api/settings/recycle-bin/${itemId}/restore` : `/api/settings/recycle-bin/${itemId}/permanent-delete`;
+      const res = await apiFetch<{ message: string }>(url, { method: "POST" });
+      setMsg({ type: "success", text: res.message });
+      await refreshAuth();
+      await load();
+    } catch (err: any) {
+      setMsg({ type: "danger", text: err?.message || "Action failed." });
+    }
+  };
+
+  const deletedItems: RecycleBinItem[] = data?.deleted_items || [];
 
   return (
     <AppShell pageTitle="Backup & Restore">
@@ -124,6 +150,92 @@ export default function BackupRestorePage() {
         </div>
       </div>
 
+      {/* Deleted Employees & Records Restore Panel */}
+      <div className="card">
+        <div className="card-header">
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <h2 className="card-title">Deleted Records &amp; Restore (Recycle Bin)</h2>
+            <span className="badge badge-amber">{deletedItems.length}</span>
+          </div>
+          <Link href="/settings/recycle-bin" className="btn btn-outline btn-sm">
+            Open Full Recycle Bin
+          </Link>
+        </div>
+        <div className="table-responsive">
+          <table>
+            <thead>
+              <tr>
+                <th>Module</th>
+                <th>Deleted Record</th>
+                <th>Details</th>
+                <th>Deleted By</th>
+                <th>Deleted On</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {deletedItems.map((it) => {
+                const blocked = (it.blockers || []).length > 0;
+                return (
+                  <tr key={it.id}>
+                    <td><span className="badge">{it.module_label}</span></td>
+                    <td><strong>{it.display_title}</strong></td>
+                    <td style={{ fontSize: 12.5 }}>{it.details_summary}</td>
+                    <td>{it.username_snapshot || "System"}</td>
+                    <td style={{ whiteSpace: "nowrap" }}>{fmtDate(it.deleted_at)}</td>
+                    <td style={{ whiteSpace: "nowrap" }}>
+                      <div className="action-group">
+                        <button
+                          type="button"
+                          className="btn btn-success btn-sm"
+                          onClick={() =>
+                            setBinConfirm({
+                              open: true,
+                              itemId: it.id,
+                              mode: "restore",
+                              title: "Restore Deleted Record",
+                              msg: `Restore '${it.display_title}' back to ${it.module_label}?`,
+                            })
+                          }
+                        >
+                          <RotateCcw size={13} /> Restore
+                        </button>
+                        {blocked ? (
+                          <span className="badge badge-amber" title={(it.blockers || []).join(" ")}>
+                            Linked History Protected
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-danger btn-sm"
+                            onClick={() =>
+                              setBinConfirm({
+                                open: true,
+                                itemId: it.id,
+                                mode: "purge",
+                                title: "Permanently Delete Record",
+                                msg: `Permanently delete '${it.display_title}'? This cannot be undone.`,
+                              })
+                            }
+                          >
+                            <Trash2 size={13} /> Delete Forever
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+              {deletedItems.length === 0 && (
+                <tr>
+                  <td colSpan={6}>No deleted employees or records awaiting restore.</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
       <div className="card">
         <div className="card-header"><h2 className="card-title">Backup History ({data?.history?.length || 0})</h2></div>
         <div className="table-responsive">
@@ -145,6 +257,16 @@ export default function BackupRestorePage() {
           </table>
         </div>
       </div>
+
+      <ConfirmActionModal
+        open={binConfirm.open}
+        title={binConfirm.title}
+        message={binConfirm.msg}
+        confirmLabel={binConfirm.mode === "restore" ? "Restore" : "Permanently Delete"}
+        confirmClass={binConfirm.mode === "restore" ? "btn-success" : "btn-danger"}
+        onConfirm={() => void handleBinAction()}
+        onCancel={() => setBinConfirm((s) => ({ ...s, open: false }))}
+      />
     </AppShell>
   );
 }

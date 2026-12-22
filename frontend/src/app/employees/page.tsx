@@ -7,7 +7,6 @@ import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import { ConfirmActionModal } from "@/components/Modal";
 import { ModuleExcelTools } from "@/components/ModuleExcelTools";
-import { ModuleRecycleBin } from "@/components/ModuleRecycleBin";
 import { apiFetch } from "@/lib/api";
 import { fmtDate } from "@/lib/format";
 
@@ -67,7 +66,7 @@ export default function EmployeesListPage() {
     setConfirmDel({ open: false, id: 0, name: "" });
     try {
       await apiFetch(`/api/employees/${id}`, { method: "DELETE" });
-      setMsg({ type: "success", text: "Employee moved to Recycle Bin (historical data preserved)." });
+      setMsg({ type: "success", text: "Employee moved to Backup & Restore (Recycle Bin). Historical data preserved." });
       await refreshAuth();
       await load();
     } catch (err: any) {
@@ -304,8 +303,6 @@ export default function EmployeesListPage() {
           </table>
         </div>
       </div>
-
-      <ModuleRecycleBin items={data.deleted_items} moduleTitle="Employees" onChanged={() => void load()} />
 
       <ConfirmActionModal
         open={confirmDel.open}
