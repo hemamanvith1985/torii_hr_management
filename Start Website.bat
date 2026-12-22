@@ -1,5 +1,5 @@
 @echo off
-title Torii Minds HRM
+title Toriiminds HRM System
 cd /d "%~dp0"
 
 if not exist "node_modules" (
@@ -12,7 +12,7 @@ if not exist "frontend\.next" (
   call npm run build
 )
 
-echo Starting Torii Minds HRM on http://127.0.0.1:8000 ...
+echo Starting Toriiminds HRM System on http://127.0.0.1:8000 ...
 start "" cmd /c "timeout /t 3 >nul && start http://127.0.0.1:8000"
 node scripts/start-monorepo.mjs
 pause

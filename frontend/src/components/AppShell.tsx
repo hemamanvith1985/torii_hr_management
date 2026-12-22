@@ -52,7 +52,7 @@ export function AppShell({ pageTitle, children }: { pageTitle: string; children:
   const [collapsed, setCollapsed] = useState(false);
 
   useEffect(() => {
-    document.title = pageTitle ? `${pageTitle} | Torii Minds HRM` : "Torii Minds HRM";
+    document.title = pageTitle ? `${pageTitle} | Toriiminds HRM System` : "Toriiminds HRM System";
   }, [pageTitle]);
 
   const isActive = (prefix: string, exact = false) => {

@@ -3,8 +3,8 @@ import "./globals.css";
 import { AuthProvider } from "@/components/AuthContext";
 
 export const metadata: Metadata = {
-  title: "Torii Minds HRM",
-  description: "Torii Minds HRM — Smart Workforce, Attendance & Leave Portal",
+  title: "Toriiminds HRM System",
+  description: "Toriiminds HRM System — Smart Workforce, Attendance & Leave Portal",
   icons: {
     icon: "/img/torii_logo.png",
   },
