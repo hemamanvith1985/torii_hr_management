@@ -138,6 +138,13 @@ router.get("/:id", requireModuleAccess("employees"), (req, res) => {
     .all(emp.id);
   const lopHistory = db.prepare("SELECT * FROM hr_loprecord WHERE employee_id = ? ORDER BY date DESC LIMIT 30").all(emp.id);
   const documents = db.prepare("SELECT * FROM hr_employeedocument WHERE employee_id = ? ORDER BY category").all(emp.id);
+  const salaryDetail = req.hrUser!.is_admin
+    ? db.prepare("SELECT * FROM hr_salarydetail WHERE employee_id = ?").get(emp.id)
+    : null;
+  const salaryRevisions = req.hrUser!.is_admin
+    ? db.prepare("SELECT * FROM hr_salaryrevision WHERE employee_id = ? ORDER BY effective_date DESC, id DESC").all(emp.id)
+    : [];
+  const resignedDetail = db.prepare("SELECT * FROM hr_resignedemployee WHERE employee_id = ?").get(emp.id) || null;
 
   res.json({
     employee: maskEmployeeForRole(emp, req.hrUser!.is_admin),
@@ -147,6 +154,9 @@ router.get("/:id", requireModuleAccess("employees"), (req, res) => {
     attendance_history: attendanceHistory,
     lop_history: lopHistory,
     documents,
+    salary_detail: salaryDetail,
+    salary_revisions: salaryRevisions,
+    resigned_detail: resignedDetail,
   });
 });
 

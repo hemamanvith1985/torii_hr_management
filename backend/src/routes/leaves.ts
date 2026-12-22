@@ -63,6 +63,7 @@ router.get("/", requireModuleAccess("leave"), (req, res) => {
       cl_utilised: cl.utilised,
       cl_balance: cl.balance,
       credit_method: svc.credit_method,
+      next_cl_credit_date: svc.next_cl_credit_date || null,
     };
   });
 

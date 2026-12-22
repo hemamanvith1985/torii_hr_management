@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { getDb } from "../db/connection.js";
-import { syncAutomaticClCredits } from "../services/leaveEngine.js";
+import { getCompletedServiceInfo, getEmployeeLeaveBalance, syncAutomaticClCredits } from "../services/leaveEngine.js";
 import { requireModuleAccess } from "../utils/auth.js";
 import { MONTH_SHORT_NAMES, parseIsoDate, round2, toIsoDate, todayIso } from "../utils/format.js";
 
@@ -163,6 +163,58 @@ router.get("/", requireModuleAccess("dashboard"), (req, res) => {
     )
     .all() as Array<{ label: string; value: number }>;
 
+  const sys = db.prepare("SELECT cl_first_month_rule FROM hr_systemsetting WHERE id = 1").get() as { cl_first_month_rule?: string } | undefined;
+  const activeEmps = db
+    .prepare("SELECT id, employee_id, full_name, department, date_of_joining FROM hr_employee WHERE is_deleted = 0 AND is_archived = 0 AND employee_status = 'Active' ORDER BY full_name")
+    .all() as Array<{ id: number; employee_id: string; full_name: string; department: string; date_of_joining: string | null }>;
+
+  const upcomingClCredits: Array<any> = [];
+  const exhaustedClEmployees: Array<any> = [];
+  for (const emp of activeEmps) {
+    const clBal = getEmployeeLeaveBalance(emp.id, "CL", year);
+    if (clBal.balance <= 0) {
+      exhaustedClEmployees.push({
+        employee_pk: emp.id,
+        employee_id: emp.employee_id,
+        full_name: emp.full_name,
+        department: emp.department || "",
+        cl_balance: clBal.balance,
+      });
+    }
+    if (emp.date_of_joining) {
+      const svc = getCompletedServiceInfo(emp.date_of_joining, today, sys?.cl_first_month_rule || "after_first_month");
+      if (svc.next_cl_credit_date) {
+        const nextDt = parseIsoDate(svc.next_cl_credit_date);
+        if (nextDt) {
+          const daysLeft = Math.round((nextDt.getTime() - todayDate.getTime()) / 86400000);
+          if (daysLeft >= 0 && daysLeft <= 45) {
+            upcomingClCredits.push({
+              employee_pk: emp.id,
+              employee_id: emp.employee_id,
+              full_name: emp.full_name,
+              department: emp.department || "",
+              credit_date: svc.next_cl_credit_date,
+              credit_method: svc.credit_method,
+              days_left: daysLeft,
+            });
+          }
+        }
+      }
+    }
+  }
+  upcomingClCredits.sort((a, b) => a.days_left - b.days_left);
+
+  const pendingDocsList = db
+    .prepare(
+      `SELECT d.id, d.category, e.id AS employee_pk, e.employee_id AS emp_code, e.full_name
+       FROM hr_employeedocument d JOIN hr_employee e ON e.id = d.employee_id
+       WHERE d.status = 'Pending' AND e.is_deleted = 0 ORDER BY d.id DESC LIMIT 8`
+    )
+    .all();
+
+  const recordedTodaySet = new Set(todayAtt.map((a) => a.employee_id));
+  const pendingAttendanceToday = activeEmps.filter((e) => !recordedTodaySet.has(e.id)).length;
+
   res.json({
     today,
     selected_year: year,
@@ -178,9 +230,13 @@ router.get("/", requireModuleAccess("dashboard"), (req, res) => {
       el_taken: elTaken,
       lop_days: lopDays,
       pending_docs: pendingDocs,
+      pending_attendance_today: pendingAttendanceToday,
     },
     upcoming_birthdays: upcomingEvents(today, "date_of_birth", 45),
     upcoming_anniversaries: upcomingEvents(today, "date_of_joining", 45),
+    upcoming_cl_credits: upcomingClCredits.slice(0, 10),
+    exhausted_cl_employees: exhaustedClEmployees.slice(0, 10),
+    pending_docs_list: pendingDocsList,
     charts: {
       monthLabels: [...MONTH_SHORT_NAMES],
       monthlyPresent,

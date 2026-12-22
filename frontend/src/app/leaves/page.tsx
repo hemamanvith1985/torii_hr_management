@@ -225,6 +225,7 @@ export default function LeaveManagementPage() {
                 <th>CL Credited</th>
                 <th>CL Utilised</th>
                 <th>CL Balance</th>
+                <th>Next CL Credit Date</th>
                 <th>Actions</th>
               </tr>
             </thead>
@@ -245,6 +246,7 @@ export default function LeaveManagementPage() {
                       <span className="badge badge-red">{fmtNum(row.cl_balance)} Insufficient</span>
                     )}
                   </td>
+                  <td style={{ whiteSpace: "nowrap" }}>{row.next_cl_credit_date ? fmtDate(row.next_cl_credit_date) : "—"}</td>
                   <td style={{ whiteSpace: "nowrap" }}>
                     <div className="action-group">
                       {user?.is_admin && (

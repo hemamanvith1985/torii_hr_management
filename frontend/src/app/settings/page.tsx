@@ -7,9 +7,12 @@ import { useAuth } from "@/components/AuthContext";
 import { apiFetch } from "@/lib/api";
 import { fmtDate } from "@/lib/format";
 
+type SettingsTab = "users" | "system" | "audit";
+
 export default function SettingsPage() {
   const { user, recycleBinCount } = useAuth();
   const [data, setData] = useState<any>(null);
+  const [tab, setTab] = useState<SettingsTab>("users");
   const [sysForm, setSysForm] = useState({ company_name: "Torii Minds LLP", session_timeout_minutes: 30, auto_backup_enabled: true, custom_backup_dir: "" });
   const [newUser, setNewUser] = useState({ email: "", full_name: "", password: "", role: "NORMAL" });
   const [msg, setMsg] = useState<{ type: "success" | "danger"; text: string } | null>(null);
@@ -26,6 +29,13 @@ export default function SettingsPage() {
       });
     }
   };
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const t = new URLSearchParams(window.location.search).get("tab");
+      if (t === "audit" || t === "system" || t === "users") setTab(t);
+    }
+  }, []);
 
   useEffect(() => { if (user?.is_admin) void load(); }, [user]);
 
@@ -57,17 +67,76 @@ export default function SettingsPage() {
   };
 
   return (
-    <AppShell pageTitle="Settings & Admin Controls">
+    <AppShell pageTitle="Settings & Administration">
       <div className="settings-subnav">
-        <Link href="/settings" className="settings-tab active">System &amp; User Permissions</Link>
+        <button type="button" className={`settings-tab${tab === "users" ? " active" : ""}`} onClick={() => setTab("users")}>
+          User Management
+        </button>
+        <button type="button" className={`settings-tab${tab === "system" ? " active" : ""}`} onClick={() => setTab("system")}>
+          System &amp; Security
+        </button>
+        <button type="button" className={`settings-tab${tab === "audit" ? " active" : ""}`} onClick={() => setTab("audit")}>
+          Activity Log
+        </button>
         <Link href="/settings/leave-configuration" className="settings-tab">Leave Configuration</Link>
         <Link href="/settings/recycle-bin" className="settings-tab">Recycle Bin{recycleBinCount ? ` (${recycleBinCount})` : ""}</Link>
+        <Link href="/backup" className="settings-tab">Backup &amp; Restore</Link>
       </div>
 
       {msg && <div className={`alert alert-${msg.type}`}>{msg.text}</div>}
 
-      <div className="grid-2">
-        <div className="card">
+      {tab === "users" && (
+        <div className="grid-2">
+          <div className="card">
+            <div className="card-header"><h2 className="card-title">User Accounts &amp; Module Permissions</h2></div>
+            <div className="table-responsive">
+              <table>
+                <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Active</th><th>Actions</th></tr></thead>
+                <tbody>
+                  {(data?.users || []).map((u: any) => (
+                    <tr key={u.id}>
+                      <td><strong>{u.full_name}</strong></td>
+                      <td>{u.email}</td>
+                      <td><span className={`badge ${u.role === "ADMIN" ? "badge-blue" : ""}`}>{u.role}</span></td>
+                      <td><span className={`badge ${u.is_active ? "badge-green" : "badge-red"}`}>{u.is_active ? "Active" : "Inactive"}</span></td>
+                      <td><Link href={`/settings/users/${u.id}`} className="btn btn-outline btn-sm">Permissions</Link></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="card">
+            <div className="card-header"><h2 className="card-title">Create User Account</h2></div>
+            <form onSubmit={createUser}>
+              <div className="form-group" style={{ marginBottom: 10 }}>
+                <label>Full Name *</label>
+                <input value={newUser.full_name} onChange={(e) => setNewUser({ ...newUser, full_name: e.target.value })} required />
+              </div>
+              <div className="form-group" style={{ marginBottom: 10 }}>
+                <label>Email *</label>
+                <input type="email" value={newUser.email} onChange={(e) => setNewUser({ ...newUser, email: e.target.value })} required />
+              </div>
+              <div className="form-group" style={{ marginBottom: 10 }}>
+                <label>Password (min 6 chars) *</label>
+                <input type="password" value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} required minLength={6} />
+              </div>
+              <div className="form-group" style={{ marginBottom: 12 }}>
+                <label>Role</label>
+                <select value={newUser.role} onChange={(e) => setNewUser({ ...newUser, role: e.target.value })}>
+                  <option value="NORMAL">Authorized User (Permitted Modules Only)</option>
+                  <option value="ADMIN">Administrator (Full HR Access)</option>
+                </select>
+              </div>
+              <button type="submit" className="btn btn-primary btn-sm">Create User</button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {tab === "system" && (
+        <div className="card" style={{ maxWidth: 620 }}>
           <div className="card-header"><h2 className="card-title">System &amp; Security Settings</h2></div>
           <form onSubmit={saveSys}>
             <div className="form-group" style={{ marginBottom: 10 }}>
@@ -89,73 +158,30 @@ export default function SettingsPage() {
             <button type="submit" className="btn btn-primary btn-sm">Save System Settings</button>
           </form>
         </div>
+      )}
 
+      {tab === "audit" && (
         <div className="card">
-          <div className="card-header"><h2 className="card-title">Create User Account</h2></div>
-          <form onSubmit={createUser}>
-            <div className="form-group" style={{ marginBottom: 10 }}>
-              <label>Full Name *</label>
-              <input value={newUser.full_name} onChange={(e) => setNewUser({ ...newUser, full_name: e.target.value })} required />
-            </div>
-            <div className="form-group" style={{ marginBottom: 10 }}>
-              <label>Email *</label>
-              <input type="email" value={newUser.email} onChange={(e) => setNewUser({ ...newUser, email: e.target.value })} required />
-            </div>
-            <div className="form-group" style={{ marginBottom: 10 }}>
-              <label>Password (min 6 chars) *</label>
-              <input type="password" value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} required minLength={6} />
-            </div>
-            <div className="form-group" style={{ marginBottom: 12 }}>
-              <label>Role</label>
-              <select value={newUser.role} onChange={(e) => setNewUser({ ...newUser, role: e.target.value })}>
-                <option value="NORMAL">Normal User (Read-Only Permitted Modules)</option>
-                <option value="ADMIN">Admin (Full HR Access)</option>
-              </select>
-            </div>
-            <button type="submit" className="btn btn-primary btn-sm">Create User</button>
-          </form>
+          <div className="card-header"><h2 className="card-title">Security &amp; Activity Audit Log</h2></div>
+          <div className="table-responsive">
+            <table>
+              <thead><tr><th>User</th><th>Action</th><th>Module / Model</th><th>Summary</th><th>Date</th></tr></thead>
+              <tbody>
+                {(data?.recent_logs || []).map((l: any) => (
+                  <tr key={l.id}>
+                    <td><strong>{l.username_snapshot || "System"}</strong></td>
+                    <td><span className="badge">{l.action}</span></td>
+                    <td>{l.model_name || "—"}</td>
+                    <td>{l.summary}</td>
+                    <td style={{ whiteSpace: "nowrap" }}>{fmtDate(l.created_at)}</td>
+                  </tr>
+                ))}
+                {(data?.recent_logs || []).length === 0 && <tr><td colSpan={5}>No activity logs recorded yet.</td></tr>}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
-
-      <div className="card">
-        <div className="card-header"><h2 className="card-title">User Accounts &amp; Module Permissions</h2></div>
-        <div className="table-responsive">
-          <table>
-            <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Active</th><th>Actions</th></tr></thead>
-            <tbody>
-              {(data?.users || []).map((u: any) => (
-                <tr key={u.id}>
-                  <td><strong>{u.full_name}</strong></td>
-                  <td>{u.email}</td>
-                  <td><span className={`badge ${u.role === "ADMIN" ? "badge-blue" : ""}`}>{u.role}</span></td>
-                  <td><span className={`badge ${u.is_active ? "badge-green" : "badge-red"}`}>{u.is_active ? "Active" : "Inactive"}</span></td>
-                  <td><Link href={`/settings/users/${u.id}`} className="btn btn-outline btn-sm">Manage Permissions</Link></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <div className="card">
-        <div className="card-header"><h2 className="card-title">Recent Security &amp; Activity Audit Log</h2></div>
-        <div className="table-responsive">
-          <table>
-            <thead><tr><th>User</th><th>Action</th><th>Module / Model</th><th>Summary</th><th>Date</th></tr></thead>
-            <tbody>
-              {(data?.recent_logs || []).map((l: any) => (
-                <tr key={l.id}>
-                  <td><strong>{l.username_snapshot || "System"}</strong></td>
-                  <td><span className="badge">{l.action}</span></td>
-                  <td>{l.model_name || "—"}</td>
-                  <td>{l.summary}</td>
-                  <td style={{ whiteSpace: "nowrap" }}>{fmtDate(l.created_at)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      )}
     </AppShell>
   );
 }

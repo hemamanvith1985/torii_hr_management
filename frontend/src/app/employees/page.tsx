@@ -43,6 +43,13 @@ export default function EmployeesListPage() {
   }, [q, department, designation, status, archived]);
 
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      const initQ = new URLSearchParams(window.location.search).get("q");
+      if (initQ) setQ(initQ);
+    }
+  }, []);
+
+  useEffect(() => {
     if (user) void load();
   }, [user, load]);
 
@@ -203,13 +210,18 @@ export default function EmployeesListPage() {
             )}
           </div>
 
-          {/* Combined Import / Export Dropdown */}
+          {/* Compact Import & Export Dropdowns */}
           <ModuleExcelTools
-            combined
             moduleKey="employees"
             exportQuery={`q=${encodeURIComponent(q)}&department=${encodeURIComponent(department)}`}
             onUploadExcel={() => setUploadOpen(true)}
           />
+
+          {status === "Resigned" && (
+            <Link href="/resigned" className="btn btn-outline btn-sm">
+              Exit Checklist
+            </Link>
+          )}
 
           {/* Add Employee Button */}
           {user?.is_admin && (
