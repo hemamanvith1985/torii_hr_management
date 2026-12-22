@@ -7,6 +7,7 @@ import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import { ConfirmActionModal, RecordViewModal } from "@/components/Modal";
 import { ModuleRecycleBin } from "@/components/ModuleRecycleBin";
+import { SettingsTabs } from "@/components/SectionTabs";
 import { apiFetch } from "@/lib/api";
 import { fmtNum, todayIsoClient } from "@/lib/format";
 
@@ -103,12 +104,8 @@ export default function LeaveConfigurationPage() {
   const activeCount = (data?.policies || []).filter((p: any) => p.is_active).length;
 
   return (
-    <AppShell pageTitle="Settings → Leave Configuration">
-      <div className="settings-subnav">
-        <Link href="/settings" className="settings-tab">System &amp; User Permissions</Link>
-        <Link href="/settings/leave-configuration" className="settings-tab active">Leave Configuration</Link>
-        <Link href="/settings/recycle-bin" className="settings-tab">Recycle Bin{recycleBinCount ? ` (${recycleBinCount})` : ""}</Link>
-      </div>
+    <AppShell pageTitle="Settings — Leave Configuration">
+      <SettingsTabs active="leave_config" />
 
       {msg && <div className={`alert alert-${msg.type}`}>{msg.text}</div>}
 

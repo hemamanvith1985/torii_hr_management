@@ -6,7 +6,7 @@ import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import { ConfirmActionModal } from "@/components/Modal";
 import { ModuleExcelTools } from "@/components/ModuleExcelTools";
-import { ModuleRecycleBin } from "@/components/ModuleRecycleBin";
+import { EmployeesTabs } from "@/components/SectionTabs";
 import { apiFetch } from "@/lib/api";
 import { fmtDate } from "@/lib/format";
 
@@ -67,7 +67,8 @@ export default function ResignedPage() {
   };
 
   return (
-    <AppShell pageTitle="Resigned Employees">
+    <AppShell pageTitle="Employees — Resigned & Exit">
+      <EmployeesTabs active="resigned" />
       {msg && <div className={`alert alert-${msg.type}`}>{msg.text}</div>}
 
       <div className="filter-bar">
@@ -135,8 +136,6 @@ export default function ResignedPage() {
           </table>
         </div>
       </div>
-
-      {data && <ModuleRecycleBin items={data.deleted_items} moduleTitle="Resigned Records" onChanged={() => void load()} />}
 
       {editRec && (
         <div className="torii-modal-backdrop" onClick={() => setEditRec(null)}>

@@ -7,7 +7,7 @@ import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import { ConfirmActionModal } from "@/components/Modal";
 import { ModuleExcelTools } from "@/components/ModuleExcelTools";
-import { ModuleRecycleBin } from "@/components/ModuleRecycleBin";
+import { LeaveTabs } from "@/components/SectionTabs";
 import { apiFetch } from "@/lib/api";
 import { MONTHS, fmtDate, fmtNum, todayIsoClient } from "@/lib/format";
 
@@ -142,54 +142,16 @@ export default function LeaveManagementPage() {
 
   return (
     <AppShell pageTitle={`Leave Management (${year})`}>
+      <LeaveTabs active="leaves" />
       {msg && <div className={`alert alert-${msg.type}`}>{msg.text}</div>}
 
-      <div className="card">
-        <div className="card-header" style={{ marginBottom: 0 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            <span className={`badge ${data?.sys_settings?.cl_auto_credit_enabled ? "badge-green" : "badge-amber"}`}>
-              {data?.sys_settings?.cl_auto_credit_enabled
-                ? "Auto CL Active: 1 CL/month (< 1 Yr) • 12 CL/year (1+ Yr)"
-                : "Auto CL Policy: Needs Confirmation"}
-            </span>
-            {user?.is_admin && (
-              <>
-                {data?.sys_settings?.cl_auto_credit_enabled ? (
-                  <button type="button" className="btn btn-outline btn-sm" onClick={() => void handleAutoClAction("sync")}>
-                    Sync CL Credits
-                  </button>
-                ) : (
-                  <button type="button" className="btn btn-outline btn-sm" onClick={() => void handleAutoClAction("confirm_activate")}>
-                    Enable Auto CL Policy
-                  </button>
-                )}
-                <Link href="/settings/leave-configuration" className="btn btn-outline btn-sm">
-                  Policy Settings
-                </Link>
-              </>
-            )}
-          </div>
-          <div className="action-group">
-            <ModuleExcelTools
-              moduleKey="leave"
-              exportQuery={`year=${year}&month=${month}&employee=${encodeURIComponent(empFilter)}`}
-            />
-            {user?.is_admin && (
-              <button type="button" className="btn btn-primary btn-sm" onClick={() => { setShortfallWarn(null); setAddOpen(true); }}>
-                <Plus size={14} /> Add Leave
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-
       <div className="filter-bar">
-        <div className="field" style={{ maxWidth: 110 }}>
+        <div className="field" style={{ maxWidth: 100 }}>
           <label>Year</label>
           <input type="number" min={2020} max={2035} value={year} onChange={(e) => setYear(Number(e.target.value) || currentYear)} />
         </div>
-        <div className="field" style={{ maxWidth: 170 }}>
-          <label>Month (History)</label>
+        <div className="field" style={{ maxWidth: 155 }}>
+          <label>Month</label>
           <select value={month} onChange={(e) => setMonth(e.target.value)}>
             <option value="">All Months</option>
             {MONTHS.map((mName, i) => (
@@ -201,7 +163,7 @@ export default function LeaveManagementPage() {
           <label>Search Employee</label>
           <input type="text" value={empFilter} onChange={(e) => setEmpFilter(e.target.value)} placeholder="Employee name or ID..." />
         </div>
-        <div className="field" style={{ maxWidth: 170 }}>
+        <div className="field" style={{ maxWidth: 165 }}>
           <label>Leave Type</label>
           <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
             <option value="">All Types</option>
@@ -209,6 +171,17 @@ export default function LeaveManagementPage() {
             <option value="SCL">Special Casual Leave (SCL)</option>
             <option value="OD">On Duty (OD)</option>
           </select>
+        </div>
+        <div className="action-group" style={{ marginLeft: "auto" }}>
+          <ModuleExcelTools
+            moduleKey="leave"
+            exportQuery={`year=${year}&month=${month}&employee=${encodeURIComponent(empFilter)}`}
+          />
+          {user?.is_admin && (
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => { setShortfallWarn(null); setAddOpen(true); }}>
+              <Plus size={14} /> Add Leave
+            </button>
+          )}
         </div>
       </div>
 
@@ -328,8 +301,6 @@ export default function LeaveManagementPage() {
           </table>
         </div>
       </div>
-
-      {data && <ModuleRecycleBin items={data.deleted_items} moduleTitle="Leave Records" onChanged={() => void load()} />}
 
       {/* Add Leave Modal */}
       {addOpen && (

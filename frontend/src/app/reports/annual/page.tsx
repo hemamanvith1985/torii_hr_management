@@ -6,7 +6,7 @@ import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import { ConfirmActionModal } from "@/components/Modal";
 import { ModuleExcelTools } from "@/components/ModuleExcelTools";
-import { ModuleRecycleBin } from "@/components/ModuleRecycleBin";
+import { ReportsTabs } from "@/components/SectionTabs";
 import { apiFetch } from "@/lib/api";
 import { fmtNum } from "@/lib/format";
 
@@ -49,19 +49,13 @@ export default function AnnualReportPage() {
 
   return (
     <AppShell pageTitle={`Annual Leave Summary — ${year}`}>
+      <ReportsTabs active="annual" />
       {msg && <div className={`alert alert-${msg.type}`}>{msg.text}</div>}
 
       <div className="filter-bar">
         <div className="field" style={{ maxWidth: 110 }}>
           <label>Year</label>
           <input type="number" value={year} min={2020} max={2035} onChange={(e) => setYear(Number(e.target.value) || year)} />
-        </div>
-        <div className="field">
-          <label>Department</label>
-          <select value={department} onChange={(e) => setDepartment(e.target.value)}>
-            <option value="">All Departments</option>
-            {(data?.departments || []).map((d: string) => <option key={d} value={d}>{d}</option>)}
-          </select>
         </div>
         <div className="field">
           <label>Search Employee</label>
@@ -121,8 +115,6 @@ export default function AnnualReportPage() {
           </table>
         </div>
       </div>
-
-      {data && <ModuleRecycleBin items={data.deleted_items} moduleTitle="Annual Leave Bundles" onChanged={() => void load()} />}
 
       <ConfirmActionModal
         open={Boolean(clearTarget)}

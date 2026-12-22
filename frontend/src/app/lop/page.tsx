@@ -6,7 +6,7 @@ import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import { ConfirmActionModal } from "@/components/Modal";
 import { ModuleExcelTools } from "@/components/ModuleExcelTools";
-import { ModuleRecycleBin } from "@/components/ModuleRecycleBin";
+import { LeaveTabs } from "@/components/SectionTabs";
 import { apiFetch } from "@/lib/api";
 import { MONTHS, fmtDate, fmtNum, todayIsoClient } from "@/lib/format";
 
@@ -71,7 +71,8 @@ export default function LOPManagementPage() {
   };
 
   return (
-    <AppShell pageTitle={`Loss of Pay (LOP) — ${year}`}>
+    <AppShell pageTitle={`Leave Management — Loss of Pay (${year})`}>
+      <LeaveTabs active="lop" />
       {msg && <div className={`alert alert-${msg.type}`}>{msg.text}</div>}
 
       <div className="filter-bar">
@@ -171,8 +172,6 @@ export default function LOPManagementPage() {
           </table>
         </div>
       </div>
-
-      {data && <ModuleRecycleBin items={data.deleted_items} moduleTitle="LOP Records" onChanged={() => void load()} />}
 
       {editRec && (
         <div className="torii-modal-backdrop" onClick={() => setEditRec(null)}>

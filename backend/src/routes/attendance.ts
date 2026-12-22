@@ -41,8 +41,8 @@ router.get("/", requireModuleAccess("attendance"), (req, res) => {
     args.push(dept);
   }
   if (q) {
-    sql += " AND (full_name LIKE ? OR employee_id LIKE ?)";
-    args.push(`%${q}%`, `%${q}%`);
+    sql += " AND (full_name LIKE ? OR employee_id LIKE ? OR department LIKE ? OR designation LIKE ?)";
+    args.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
   }
   sql += " ORDER BY full_name, employee_id";
   const emps = db.prepare(sql).all(...args) as Array<Record<string, any>>;
@@ -123,6 +123,83 @@ router.post("/", requireAdmin, (req, res) => {
 
   logAudit(req.hrUser, "UPDATE", "DailyAttendance", dateStr, `Saved daily attendance for ${savedCount} employee(s) on ${dateStr}`);
   res.json({ ok: true, saved_count: savedCount });
+});
+
+router.get("/calendar", requireModuleAccess("attendance"), (req, res) => {
+  const db = getDb();
+  const today = todayIso();
+  const year = Number(req.query.year || today.slice(0, 4));
+  const month = Math.min(12, Math.max(1, Number(req.query.month || today.slice(5, 7))));
+  const prefix = `${year}-${String(month).padStart(2, "0")}`;
+  const daysInMonth = new Date(year, month, 0).getDate();
+
+  const overrides = db
+    .prepare("SELECT date, day_type, title FROM hr_calendarday WHERE date LIKE ?")
+    .all(`${prefix}-%`) as Array<{ date: string; day_type: string; title: string }>;
+  const overrideMap = new Map(overrides.map((o) => [o.date, o]));
+
+  const attCounts = db
+    .prepare("SELECT date, COUNT(*) AS cnt FROM hr_dailyattendance WHERE date LIKE ? GROUP BY date")
+    .all(`${prefix}-%`) as Array<{ date: string; cnt: number }>;
+  const attCountMap = new Map(attCounts.map((a) => [a.date, a.cnt]));
+
+  const days: Array<any> = [];
+  let workingDays = 0;
+  let holidays = 0;
+  let weeklyOffs = 0;
+
+  for (let d = 1; d <= daysInMonth; d++) {
+    const dt = new Date(year, month - 1, d);
+    const iso = `${prefix}-${String(d).padStart(2, "0")}`;
+    const dow = dt.getDay(); // 0 = Sun
+    const ov = overrideMap.get(iso);
+    const dayType = ov ? ov.day_type : dow === 0 ? "Weekly Off" : "Working Day";
+    const title = ov ? ov.title : dow === 0 ? "Sunday Weekly Off" : "";
+    if (dayType === "Holiday") holidays += 1;
+    else if (dayType === "Weekly Off") weeklyOffs += 1;
+    else workingDays += 1;
+
+    days.push({
+      date: iso,
+      day: d,
+      weekday: dow,
+      day_type: dayType,
+      title,
+      recorded_count: attCountMap.get(iso) || 0,
+    });
+  }
+
+  res.json({
+    year,
+    month,
+    first_weekday: new Date(year, month - 1, 1).getDay(),
+    summary: { total_days: daysInMonth, working_days: workingDays, holidays, weekly_offs: weeklyOffs },
+    days,
+  });
+});
+
+router.post("/calendar", requireAdmin, (req, res) => {
+  const db = getDb();
+  const dateStr = String(req.body?.date || "").slice(0, 10);
+  const dayType = String(req.body?.day_type || "Working Day").trim();
+  const title = String(req.body?.title || "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    res.status(400).json({ error: "Valid YYYY-MM-DD date is required." });
+    return;
+  }
+  if (!["Working Day", "Holiday", "Weekly Off"].includes(dayType)) {
+    res.status(400).json({ error: "Invalid day type." });
+    return;
+  }
+  const now = nowIso();
+  const existing = db.prepare("SELECT id FROM hr_calendarday WHERE date = ?").get(dateStr) as { id: number } | undefined;
+  if (existing) {
+    db.prepare("UPDATE hr_calendarday SET day_type = ?, title = ?, updated_at = ? WHERE id = ?").run(dayType, title, now, existing.id);
+  } else {
+    db.prepare("INSERT INTO hr_calendarday (date, day_type, title, updated_at) VALUES (?, ?, ?, ?)").run(dateStr, dayType, title, now);
+  }
+  logAudit(req.hrUser, "UPDATE", "CalendarDay", dateStr, `Set ${dateStr} as ${dayType}${title ? ` (${title})` : ""}`);
+  res.json({ ok: true });
 });
 
 router.put("/:id", requireAdmin, (req, res) => {

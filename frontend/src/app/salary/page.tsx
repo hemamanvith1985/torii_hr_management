@@ -6,7 +6,7 @@ import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import { ConfirmActionModal } from "@/components/Modal";
 import { ModuleExcelTools } from "@/components/ModuleExcelTools";
-import { ModuleRecycleBin } from "@/components/ModuleRecycleBin";
+import { EmployeesTabs } from "@/components/SectionTabs";
 import { apiFetch } from "@/lib/api";
 import { fmtDate, fmtNum, todayIsoClient } from "@/lib/format";
 
@@ -58,7 +58,8 @@ export default function SalaryPage() {
   };
 
   return (
-    <AppShell pageTitle="Salary Details (Admin Restricted)">
+    <AppShell pageTitle="Employees — Salary Details">
+      <EmployeesTabs active="salary" />
       {msg && <div className={`alert alert-${msg.type}`}>{msg.text}</div>}
 
       <div className="filter-bar">
@@ -145,7 +146,6 @@ export default function SalaryPage() {
         </div>
       )}
 
-      {data && <ModuleRecycleBin items={data.deleted_items} moduleTitle="Salary Details" onChanged={() => void load()} />}
       <ConfirmActionModal open={Boolean(delSal)} title="Delete Salary Record" message={`Move salary details for '${delSal?.employee_name}' to Recycle Bin?`} onConfirm={() => void handleDelete()} onCancel={() => setDelSal(null)} />
     </AppShell>
   );

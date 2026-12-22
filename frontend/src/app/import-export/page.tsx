@@ -5,6 +5,7 @@ import Link from "next/link";
 import { UploadCloud } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
+import { SettingsTabs } from "@/components/SectionTabs";
 import { apiFetch } from "@/lib/api";
 import { fmtDate } from "@/lib/format";
 
@@ -138,6 +139,7 @@ export default function ImportExportPage() {
 
   return (
     <AppShell pageTitle="Excel Import & Export">
+      <SettingsTabs active="import" />
       {error && <div className="alert alert-danger">{error}</div>}
       {result && (
         <div className={`alert ${result.rows_imported > 0 ? "alert-success" : "alert-warning"}`}>

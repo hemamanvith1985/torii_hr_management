@@ -5,7 +5,7 @@ import { Download, Pencil, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import { ConfirmActionModal } from "@/components/Modal";
-import { ModuleRecycleBin } from "@/components/ModuleRecycleBin";
+import { EmployeesTabs } from "@/components/SectionTabs";
 import { apiFetch } from "@/lib/api";
 
 export default function DocumentsPage() {
@@ -70,7 +70,8 @@ export default function DocumentsPage() {
   };
 
   return (
-    <AppShell pageTitle="Employee Documents">
+    <AppShell pageTitle="Employees — Documents">
+      <EmployeesTabs active="documents" />
       {msg && <div className={`alert alert-${msg.type}`}>{msg.text}</div>}
 
       <div className="filter-bar">
@@ -149,8 +150,6 @@ export default function DocumentsPage() {
           </table>
         </div>
       </div>
-
-      {data && <ModuleRecycleBin items={data.deleted_items} moduleTitle="Documents" onChanged={() => void load()} />}
 
       {editDoc && (
         <div className="torii-modal-backdrop" onClick={() => setEditDoc(null)}>

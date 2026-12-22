@@ -6,6 +6,7 @@ import { RotateCcw, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import { ConfirmActionModal } from "@/components/Modal";
+import { SettingsTabs } from "@/components/SectionTabs";
 import { apiFetch } from "@/lib/api";
 import { fmtDate } from "@/lib/format";
 
@@ -45,12 +46,8 @@ export default function RecycleBinPage() {
   };
 
   return (
-    <AppShell pageTitle="Settings → Recycle Bin">
-      <div className="settings-subnav">
-        <Link href="/settings" className="settings-tab">System &amp; User Permissions</Link>
-        <Link href="/settings/leave-configuration" className="settings-tab">Leave Configuration</Link>
-        <Link href="/settings/recycle-bin" className="settings-tab active">Recycle Bin{recycleBinCount ? ` (${recycleBinCount})` : ""}</Link>
-      </div>
+    <AppShell pageTitle="Settings — Recycle Bin">
+      <SettingsTabs active="recycle" />
 
       {msg && <div className={`alert alert-${msg.type}`}>{msg.text}</div>}
 

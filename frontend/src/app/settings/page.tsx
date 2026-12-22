@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
+import { SettingsTabs } from "@/components/SectionTabs";
 import { apiFetch } from "@/lib/api";
 import { fmtDate } from "@/lib/format";
 
@@ -68,19 +69,18 @@ export default function SettingsPage() {
 
   return (
     <AppShell pageTitle="Settings & Administration">
-      <div className="settings-subnav">
-        <button type="button" className={`settings-tab${tab === "users" ? " active" : ""}`} onClick={() => setTab("users")}>
-          User Management
+      <SettingsTabs active="users" />
+
+      <div className="profile-tabs" style={{ marginTop: -4 }}>
+        <button type="button" className={`profile-tab-btn${tab === "users" ? " active" : ""}`} onClick={() => setTab("users")}>
+          User Accounts
         </button>
-        <button type="button" className={`settings-tab${tab === "system" ? " active" : ""}`} onClick={() => setTab("system")}>
+        <button type="button" className={`profile-tab-btn${tab === "system" ? " active" : ""}`} onClick={() => setTab("system")}>
           System &amp; Security
         </button>
-        <button type="button" className={`settings-tab${tab === "audit" ? " active" : ""}`} onClick={() => setTab("audit")}>
+        <button type="button" className={`profile-tab-btn${tab === "audit" ? " active" : ""}`} onClick={() => setTab("audit")}>
           Activity Log
         </button>
-        <Link href="/settings/leave-configuration" className="settings-tab">Leave Configuration</Link>
-        <Link href="/settings/recycle-bin" className="settings-tab">Recycle Bin{recycleBinCount ? ` (${recycleBinCount})` : ""}</Link>
-        <Link href="/backup" className="settings-tab">Backup &amp; Restore</Link>
       </div>
 
       {msg && <div className={`alert alert-${msg.type}`}>{msg.text}</div>}

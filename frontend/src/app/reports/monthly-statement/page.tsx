@@ -8,6 +8,7 @@ import { useAuth } from "@/components/AuthContext";
 import { ConfirmActionModal } from "@/components/Modal";
 import { ModuleExcelTools } from "@/components/ModuleExcelTools";
 import { ModuleRecycleBin } from "@/components/ModuleRecycleBin";
+import { ReportsTabs } from "@/components/SectionTabs";
 import { apiFetch } from "@/lib/api";
 import { MONTHS, fmtDate, fmtNum } from "@/lib/format";
 
@@ -127,11 +128,11 @@ export default function MonthlyHRStatementPage() {
 
   return (
     <AppShell pageTitle={`Monthly HR Statement — ${MONTHS[month - 1].toUpperCase()} ${year}`}>
+      <ReportsTabs active="statement" />
       <div className="card no-print">
         <div className="card-header">
           <h2 className="card-title">Monthly HR Statement Controls</h2>
           <div className="action-group">
-            <Link href={`/reports/monthly?year=${year}&month=${month}`} className="btn btn-outline btn-sm">&larr; Standard Monthly Report</Link>
             <ModuleExcelTools
               moduleKey="monthly_reports"
               templateHref="/api/import-export/module/monthly_reports/template"

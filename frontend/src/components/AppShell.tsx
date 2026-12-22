@@ -2,22 +2,19 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import {
   LayoutGrid,
   Users,
   CalendarCheck,
   CalendarDays,
   BarChart3,
-  FolderOpen,
-  CreditCard,
   Settings,
   LogOut,
-  ChevronDown,
-  ChevronRight,
   PanelLeftClose,
   PanelLeftOpen,
-  Search,
+  Sun,
+  Moon,
 } from "lucide-react";
 import { useAuth } from "./AuthContext";
 
@@ -48,14 +45,11 @@ export function useToriiTheme() {
 }
 
 export function AppShell({ pageTitle, children }: { pageTitle: string; children: React.ReactNode }) {
-  const { user, recycleBinCount, logout } = useAuth();
+  const { user, logout } = useAuth();
   const pathname = usePathname();
-  const router = useRouter();
   const { theme, changeTheme } = useToriiTheme();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
-  const [quickSearch, setQuickSearch] = useState("");
-  const [openMenu, setOpenMenu] = useState<"leave" | "reports" | "settings" | null>(null);
 
   const isActive = (prefix: string, exact = false) => {
     if (exact) return pathname === prefix;
@@ -72,16 +66,6 @@ export function AppShell({ pageTitle, children }: { pageTitle: string; children:
     }
   }, []);
 
-  useEffect(() => {
-    if (isActive("/leaves") || isActive("/comp-off") || isActive("/lop")) {
-      setOpenMenu("leave");
-    } else if (isActive("/reports")) {
-      setOpenMenu("reports");
-    } else if (isActive("/settings") || isActive("/backup")) {
-      setOpenMenu("settings");
-    }
-  }, [pathname]);
-
   const toggleCollapsed = () => {
     setCollapsed((prev) => {
       const next = !prev;
@@ -94,17 +78,12 @@ export function AppShell({ pageTitle, children }: { pageTitle: string; children:
     });
   };
 
-  const handleQuickSearch = (e: React.FormEvent) => {
-    e.preventDefault();
-    const q = quickSearch.trim();
-    if (!q) return;
-    router.push(`/employees?q=${encodeURIComponent(q)}`);
-  };
-
   const perms = user?.permissions;
-  const leaveSectionActive = isActive("/leaves") || isActive("/comp-off") || isActive("/lop");
-  const reportsSectionActive = isActive("/reports");
-  const settingsSectionActive = isActive("/settings") || isActive("/backup");
+  const employeesActive = isActive("/employees") || isActive("/resigned") || isActive("/documents") || isActive("/salary");
+  const attendanceActive = isActive("/attendance");
+  const leaveActive = isActive("/leaves") || isActive("/comp-off") || isActive("/lop");
+  const reportsActive = isActive("/reports");
+  const settingsActive = isActive("/settings") || isActive("/backup") || isActive("/import-export");
 
   return (
     <div className={`app-shell${collapsed ? " sidebar-collapsed" : ""}`}>
@@ -114,146 +93,47 @@ export function AppShell({ pageTitle, children }: { pageTitle: string; children:
           {!collapsed && <div className="brand-subtitle">HR Management System</div>}
         </div>
 
-        <nav className="sidebar-nav">
+        <nav className="sidebar-nav" onClick={() => setMobileOpen(false)}>
           {perms?.dashboard && (
-            <Link href="/" className={`nav-item${isActive("/", true) ? " active" : ""}`} onClick={() => setMobileOpen(false)} title="Dashboard">
+            <Link href="/" className={`nav-item${isActive("/", true) ? " active" : ""}`} title="Dashboard">
               <span className="nav-icon"><LayoutGrid size={17} /></span>
               <span className="nav-label">Dashboard</span>
             </Link>
           )}
 
-          {perms?.employees && (
-            <Link href="/employees" className={`nav-item${isActive("/employees") || isActive("/resigned") ? " active" : ""}`} onClick={() => setMobileOpen(false)} title="Employees">
+          {(perms?.employees || perms?.resigned || perms?.documents || user?.is_admin) && (
+            <Link href="/employees" className={`nav-item${employeesActive ? " active" : ""}`} title="Employees">
               <span className="nav-icon"><Users size={17} /></span>
               <span className="nav-label">Employees</span>
             </Link>
           )}
 
           {perms?.attendance && (
-            <Link href="/attendance" className={`nav-item${isActive("/attendance") ? " active" : ""}`} onClick={() => setMobileOpen(false)} title="Daily Attendance">
+            <Link href="/attendance" className={`nav-item${attendanceActive ? " active" : ""}`} title="Attendance">
               <span className="nav-icon"><CalendarCheck size={17} /></span>
-              <span className="nav-label">Daily Attendance</span>
+              <span className="nav-label">Attendance</span>
             </Link>
           )}
 
           {(perms?.leave || perms?.comp_off || perms?.lop) && (
-            <div className="nav-group">
-              <button
-                type="button"
-                className={`nav-item nav-group-btn${leaveSectionActive ? " active-parent" : ""}`}
-                onClick={() => setOpenMenu((m) => (m === "leave" ? null : "leave"))}
-                title="Leave Management"
-              >
-                <span className="nav-icon"><CalendarDays size={17} /></span>
-                <span className="nav-label">Leave Management</span>
-                <span className="nav-chevron">
-                  {openMenu === "leave" ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                </span>
-              </button>
-              {openMenu === "leave" && !collapsed && (
-                <div className="nav-submenu" onClick={() => setMobileOpen(false)}>
-                  {perms?.leave && (
-                    <Link href="/leaves" className={`nav-sublink${isActive("/leaves") ? " active" : ""}`}>
-                      Leave Records
-                    </Link>
-                  )}
-                  {perms?.comp_off && (
-                    <Link href="/comp-off" className={`nav-sublink${isActive("/comp-off") ? " active" : ""}`}>
-                      Comp Off
-                    </Link>
-                  )}
-                  {perms?.lop && (
-                    <Link href="/lop" className={`nav-sublink${isActive("/lop") ? " active" : ""}`}>
-                      Loss of Pay
-                    </Link>
-                  )}
-                </div>
-              )}
-            </div>
+            <Link href="/leaves" className={`nav-item${leaveActive ? " active" : ""}`} title="Leave Management">
+              <span className="nav-icon"><CalendarDays size={17} /></span>
+              <span className="nav-label">Leave Management</span>
+            </Link>
           )}
 
           {perms?.reports && (
-            <div className="nav-group">
-              <button
-                type="button"
-                className={`nav-item nav-group-btn${reportsSectionActive ? " active-parent" : ""}`}
-                onClick={() => setOpenMenu((m) => (m === "reports" ? null : "reports"))}
-                title="Reports"
-              >
-                <span className="nav-icon"><BarChart3 size={17} /></span>
-                <span className="nav-label">Reports</span>
-                <span className="nav-chevron">
-                  {openMenu === "reports" ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                </span>
-              </button>
-              {openMenu === "reports" && !collapsed && (
-                <div className="nav-submenu" onClick={() => setMobileOpen(false)}>
-                  <Link href="/reports/monthly" className={`nav-sublink${isActive("/reports/monthly", true) ? " active" : ""}`}>
-                    Monthly Attendance
-                  </Link>
-                  <Link href="/reports/monthly-statement" className={`nav-sublink${isActive("/reports/monthly-statement") ? " active" : ""}`}>
-                    Monthly HR Statement
-                  </Link>
-                  <Link href="/reports/annual" className={`nav-sublink${isActive("/reports/annual") ? " active" : ""}`}>
-                    Annual Reports
-                  </Link>
-                  <Link href="/reports" className={`nav-sublink${isActive("/reports", true) ? " active" : ""}`}>
-                    Reports &amp; Downloads
-                  </Link>
-                </div>
-              )}
-            </div>
-          )}
-
-          {perms?.documents && (
-            <Link href="/documents" className={`nav-item${isActive("/documents") ? " active" : ""}`} onClick={() => setMobileOpen(false)} title="Employee Documents">
-              <span className="nav-icon"><FolderOpen size={17} /></span>
-              <span className="nav-label">Employee Documents</span>
+            <Link href="/reports/monthly-statement" className={`nav-item${reportsActive ? " active" : ""}`} title="Reports">
+              <span className="nav-icon"><BarChart3 size={17} /></span>
+              <span className="nav-label">Reports</span>
             </Link>
           )}
 
           {user?.is_admin && (
-            <>
-              <Link href="/salary" className={`nav-item${isActive("/salary") ? " active" : ""}`} onClick={() => setMobileOpen(false)} title="Salary Details">
-                <span className="nav-icon"><CreditCard size={17} /></span>
-                <span className="nav-label">Salary Details</span>
-              </Link>
-
-              <div className="nav-group">
-                <button
-                  type="button"
-                  className={`nav-item nav-group-btn${settingsSectionActive ? " active-parent" : ""}`}
-                  onClick={() => setOpenMenu((m) => (m === "settings" ? null : "settings"))}
-                  title="Settings"
-                >
-                  <span className="nav-icon"><Settings size={17} /></span>
-                  <span className="nav-label">Settings</span>
-                  <span className="nav-chevron">
-                    {openMenu === "settings" ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                  </span>
-                </button>
-                {openMenu === "settings" && !collapsed && (
-                  <div className="nav-submenu" onClick={() => setMobileOpen(false)}>
-                    <Link href="/settings/leave-configuration" className={`nav-sublink${isActive("/settings/leave-configuration") ? " active" : ""}`}>
-                      Leave Configuration
-                    </Link>
-                    <Link href="/settings" className={`nav-sublink${isActive("/settings", true) || isActive("/settings/users") ? " active" : ""}`}>
-                      User Management
-                    </Link>
-                    <Link href="/settings/recycle-bin" className={`nav-sublink${isActive("/settings/recycle-bin") ? " active" : ""}`}>
-                      <span>Recycle Bin</span>
-                      {recycleBinCount > 0 && <span className="nav-pill-count">{recycleBinCount}</span>}
-                    </Link>
-                    <Link href="/settings?tab=audit" className="nav-sublink">
-                      Activity Log
-                    </Link>
-                    <Link href="/backup" className={`nav-sublink${isActive("/backup") ? " active" : ""}`}>
-                      Backup &amp; Restore
-                    </Link>
-                  </div>
-                )}
-              </div>
-            </>
+            <Link href="/settings" className={`nav-item${settingsActive ? " active" : ""}`} title="Settings">
+              <span className="nav-icon"><Settings size={17} /></span>
+              <span className="nav-label">Settings</span>
+            </Link>
           )}
         </nav>
 
@@ -284,38 +164,25 @@ export function AppShell({ pageTitle, children }: { pageTitle: string; children:
           </div>
 
           <div className="topbar-right">
-            {perms?.employees && (
-              <form onSubmit={handleQuickSearch} className="topbar-search">
-                <Search size={13} className="topbar-search-icon" />
-                <input
-                  type="text"
-                  value={quickSearch}
-                  onChange={(e) => setQuickSearch(e.target.value)}
-                  placeholder="Quick search staff..."
-                  aria-label="Quick employee search"
-                />
-              </form>
-            )}
-            <div className="theme-select-wrap" title="Select Theme Mode">
-              <select
-                id="themeSelect"
-                className="theme-select"
-                aria-label="Select Theme Mode"
-                value={theme}
-                onChange={(e) => changeTheme(e.target.value === "dark" ? "dark" : "light")}
-              >
-                <option value="light">Light Mode &#9728;</option>
-                <option value="dark">Dark Mode &#9790;</option>
-              </select>
-            </div>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              onClick={() => changeTheme(theme === "dark" ? "light" : "dark")}
+              title="Switch Light / Dark Mode"
+            >
+              {theme === "dark" ? <Sun size={13} /> : <Moon size={13} />}
+              <span>{theme === "dark" ? "Light Mode" : "Dark Mode"}</span>
+            </button>
+
             {user && (
               <div className="user-pill">
                 <span>{user.full_name || user.email}</span>
                 <span className={`role-badge${user.is_admin ? "" : " normal"}`}>
-                  {user.is_admin ? "Admin" : "Authorized User"}
+                  {user.is_admin ? "Admin" : "User"}
                 </span>
               </div>
             )}
+
             <Link href="/change-password" className="btn btn-outline btn-sm">
               Password
             </Link>

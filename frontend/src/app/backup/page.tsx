@@ -6,6 +6,7 @@ import { Database, Download, RotateCcw, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import { ConfirmActionModal } from "@/components/Modal";
+import { SettingsTabs } from "@/components/SectionTabs";
 import { apiFetch } from "@/lib/api";
 import { fmtDate } from "@/lib/format";
 import type { RecycleBinItem } from "@/types/hrms";
@@ -93,6 +94,7 @@ export default function BackupRestorePage() {
 
   return (
     <AppShell pageTitle="Backup & Restore">
+      <SettingsTabs active="backup" />
       {msg && <div className={`alert alert-${msg.type}`}>{msg.text}</div>}
 
       <div className="grid-2">

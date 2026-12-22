@@ -6,7 +6,7 @@ import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import { ConfirmActionModal } from "@/components/Modal";
 import { ModuleExcelTools } from "@/components/ModuleExcelTools";
-import { ModuleRecycleBin } from "@/components/ModuleRecycleBin";
+import { LeaveTabs } from "@/components/SectionTabs";
 import { apiFetch } from "@/lib/api";
 import { fmtDate, fmtNum, todayIsoClient } from "@/lib/format";
 
@@ -75,7 +75,8 @@ export default function CompOffPage() {
   };
 
   return (
-    <AppShell pageTitle="Comp Off Management">
+    <AppShell pageTitle="Leave Management — Comp Off">
+      <LeaveTabs active="comp_off" />
       {msg && <div className={`alert alert-${msg.type}`}>{msg.text}</div>}
 
       <div className="filter-bar">
@@ -186,8 +187,6 @@ export default function CompOffPage() {
           </table>
         </div>
       </div>
-
-      {data && <ModuleRecycleBin items={data.deleted_items} moduleTitle="Comp Off Records" onChanged={() => void load()} />}
 
       {editRec && (
         <div className="torii-modal-backdrop" onClick={() => setEditRec(null)}>

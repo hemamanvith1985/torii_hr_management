@@ -1,13 +1,14 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ChevronDown, Eye, Filter, Pencil, Plus, Search, Trash2, UserCheck, UserMinus, Users } from "lucide-react";
+import { Eye, Pencil, Plus, Search, Trash2, UserCheck, UserMinus, Users } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
-import { ConfirmActionModal } from "@/components/Modal";
 import { EmployeeExcelImportModal } from "@/components/EmployeeExcelImportModal";
+import { ConfirmActionModal } from "@/components/Modal";
 import { ModuleExcelTools } from "@/components/ModuleExcelTools";
+import { EmployeesTabs } from "@/components/SectionTabs";
 import { apiFetch } from "@/lib/api";
 import { fmtDate } from "@/lib/format";
 
@@ -15,18 +16,10 @@ export default function EmployeesListPage() {
   const { user, refreshAuth } = useAuth();
   const [data, setData] = useState<any>({
     employees: [],
-    departments: [],
-    designations: [],
     summary: { total: 0, active: 0, resigned: 0 },
-    deleted_items: [],
   });
   const [q, setQ] = useState("");
-  const [department, setDepartment] = useState("");
-  const [designation, setDesignation] = useState("");
   const [status, setStatus] = useState("");
-  const [archived, setArchived] = useState(false);
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const filterRef = useRef<HTMLDivElement>(null);
   const [msg, setMsg] = useState<{ type: "success" | "danger" | "warning"; text: string } | null>(null);
   const [confirmDel, setConfirmDel] = useState<{ open: boolean; id: number; name: string }>({ open: false, id: 0, name: "" });
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -34,13 +27,10 @@ export default function EmployeesListPage() {
   const load = useCallback(async () => {
     const params = new URLSearchParams();
     if (q) params.set("q", q);
-    if (department) params.set("department", department);
-    if (designation) params.set("designation", designation);
     if (status) params.set("status", status);
-    if (archived) params.set("archived", "1");
     const res = await apiFetch(`/api/employees?${params.toString()}`);
     setData(res);
-  }, [q, department, designation, status, archived]);
+  }, [q, status]);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -52,23 +42,6 @@ export default function EmployeesListPage() {
   useEffect(() => {
     if (user) void load();
   }, [user, load]);
-
-  useEffect(() => {
-    const onDocClick = (e: MouseEvent) => {
-      if (filterRef.current && !filterRef.current.contains(e.target as Node)) {
-        setFiltersOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setFiltersOpen(false);
-    };
-    document.addEventListener("mousedown", onDocClick);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDocClick);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, []);
 
   const handleDelete = async () => {
     const { id } = confirmDel;
@@ -83,32 +56,20 @@ export default function EmployeesListPage() {
     }
   };
 
-  const activeFilterCount =
-    (department ? 1 : 0) + (designation ? 1 : 0) + (status ? 1 : 0) + (archived ? 1 : 0);
-
-  const resetFilters = () => {
-    setDepartment("");
-    setDesignation("");
-    setStatus("");
-    setArchived(false);
-  };
-
   const summary = data.summary || { total: data.employees.length, active: 0, resigned: 0 };
 
   return (
-    <AppShell pageTitle="Employee Directory">
+    <AppShell pageTitle="Employees">
+      <EmployeesTabs active="directory" />
       {msg && <div className={`alert alert-${msg.type}`}>{msg.text}</div>}
 
-      {/* Three compact corporate summary cards */}
       <section className="emp-summary-grid" aria-label="Employee Summary">
         <div className="emp-summary-card">
           <div>
             <div className="emp-summary-label">Total Employees</div>
             <div className="emp-summary-num">{summary.total}</div>
           </div>
-          <span className="emp-summary-icon" aria-hidden="true">
-            <Users size={18} />
-          </span>
+          <span className="emp-summary-icon" aria-hidden="true"><Users size={18} /></span>
         </div>
 
         <div className="emp-summary-card">
@@ -116,9 +77,7 @@ export default function EmployeesListPage() {
             <div className="emp-summary-label">Active Employees</div>
             <div className="emp-summary-num">{summary.active}</div>
           </div>
-          <span className="emp-summary-icon is-active" aria-hidden="true">
-            <UserCheck size={18} />
-          </span>
+          <span className="emp-summary-icon is-active" aria-hidden="true"><UserCheck size={18} /></span>
         </div>
 
         <div className="emp-summary-card">
@@ -126,13 +85,10 @@ export default function EmployeesListPage() {
             <div className="emp-summary-label">Resigned Employees</div>
             <div className="emp-summary-num">{summary.resigned}</div>
           </div>
-          <span className="emp-summary-icon is-resigned" aria-hidden="true">
-            <UserMinus size={18} />
-          </span>
+          <span className="emp-summary-icon is-resigned" aria-hidden="true"><UserMinus size={18} /></span>
         </div>
       </section>
 
-      {/* Simple Top Toolbar */}
       <div className="dir-toolbar no-print">
         <div className="dir-search-wrap">
           <Search size={15} className="dir-search-icon" aria-hidden="true" />
@@ -141,89 +97,30 @@ export default function EmployeesListPage() {
             className="dir-search-input"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Search Employee by ID, Name, Email or Mobile..."
+            placeholder="Search by ID, Name, Department, Designation or Email..."
             aria-label="Search Employee"
           />
         </div>
 
         <div className="dir-actions">
-          {/* Combined Filters Dropdown */}
-          <div ref={filterRef} className={`torii-dropdown-wrap${filtersOpen ? " is-open" : ""}`}>
-            <button
-              type="button"
-              className="btn btn-outline btn-sm torii-dropdown-btn"
-              aria-expanded={filtersOpen}
-              onClick={() => setFiltersOpen((v) => !v)}
-            >
-              <Filter size={13} />
-              <span>Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}</span>
-              <ChevronDown size={13} className="torii-dropdown-chevron" />
+          <div className="action-group" role="group" aria-label="Status Filter">
+            <button type="button" className={`btn btn-sm ${status === "" ? "btn-primary" : "btn-outline"}`} onClick={() => setStatus("")}>
+              All
             </button>
-
-            {filtersOpen && (
-              <div className="torii-filter-popover" role="dialog" aria-label="Employee Filters">
-                <div className="form-group">
-                  <label>Department</label>
-                  <select value={department} onChange={(e) => setDepartment(e.target.value)}>
-                    <option value="">All Departments</option>
-                    {data.departments.map((d: string) => (
-                      <option key={d} value={d}>{d}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="form-group">
-                  <label>Designation</label>
-                  <select value={designation} onChange={(e) => setDesignation(e.target.value)}>
-                    <option value="">All Designations</option>
-                    {data.designations.map((d: string) => (
-                      <option key={d} value={d}>{d}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="form-group">
-                  <label>Status</label>
-                  <select value={status} onChange={(e) => setStatus(e.target.value)}>
-                    <option value="">All Statuses</option>
-                    <option value="Active">Active</option>
-                    <option value="On Notice">On Notice</option>
-                    <option value="Resigned">Resigned</option>
-                    <option value="Inactive">Inactive</option>
-                  </select>
-                </div>
-
-                <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 600, cursor: "pointer" }}>
-                  <input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} />
-                  <span>Show Archived Records Only</span>
-                </label>
-
-                <div style={{ display: "flex", justifyContent: "space-between", paddingTop: 6, borderTop: "1px solid var(--border)" }}>
-                  <button type="button" className="btn btn-outline btn-sm" onClick={resetFilters}>
-                    Reset
-                  </button>
-                  <button type="button" className="btn btn-primary btn-sm" onClick={() => setFiltersOpen(false)}>
-                    Done
-                  </button>
-                </div>
-              </div>
-            )}
+            <button type="button" className={`btn btn-sm ${status === "Active" ? "btn-primary" : "btn-outline"}`} onClick={() => setStatus("Active")}>
+              Active
+            </button>
+            <button type="button" className={`btn btn-sm ${status === "Resigned" ? "btn-primary" : "btn-outline"}`} onClick={() => setStatus("Resigned")}>
+              Resigned
+            </button>
           </div>
 
-          {/* Compact Import & Export Dropdowns */}
           <ModuleExcelTools
             moduleKey="employees"
-            exportQuery={`q=${encodeURIComponent(q)}&department=${encodeURIComponent(department)}`}
+            exportQuery={`q=${encodeURIComponent(q)}`}
             onUploadExcel={() => setUploadOpen(true)}
           />
 
-          {status === "Resigned" && (
-            <Link href="/resigned" className="btn btn-outline btn-sm">
-              Exit Checklist
-            </Link>
-          )}
-
-          {/* Add Employee Button */}
           {user?.is_admin && (
             <Link href="/employees/add" className="btn btn-primary btn-sm">
               <Plus size={14} /> Add Employee
@@ -232,7 +129,6 @@ export default function EmployeesListPage() {
         </div>
       </div>
 
-      {/* Clean Employee Directory Table */}
       <div className="card">
         <div className="card-header">
           <h2 className="card-title">Employee Directory</h2>
@@ -244,10 +140,11 @@ export default function EmployeesListPage() {
               <tr>
                 <th>Employee ID</th>
                 <th>Employee Name</th>
+                <th>Department</th>
                 <th>Designation</th>
                 <th>Date of Joining</th>
                 <th>Status</th>
-                <th style={{ width: 120, textAlign: "center" }}>Actions</th>
+                <th style={{ width: 140, textAlign: "center" }}>Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -259,48 +156,25 @@ export default function EmployeesListPage() {
                       {e.full_name}
                     </Link>
                   </td>
+                  <td>{e.department || "—"}</td>
                   <td>{e.designation || "—"}</td>
                   <td style={{ whiteSpace: "nowrap" }}>{fmtDate(e.date_of_joining)}</td>
                   <td>
-                    <span
-                      className={`badge ${
-                        e.employee_status === "Active"
-                          ? "badge-green"
-                          : e.employee_status === "Resigned"
-                          ? "badge-red"
-                          : "badge-amber"
-                      }`}
-                    >
+                    <span className={`badge ${e.employee_status === "Active" ? "badge-green" : e.employee_status === "Resigned" ? "badge-red" : "badge-amber"}`}>
                       {e.employee_status}
                     </span>
                   </td>
                   <td style={{ textAlign: "center", whiteSpace: "nowrap" }}>
                     <div className="action-group" style={{ justifyContent: "center" }}>
-                      <Link
-                        href={`/employees/${e.id}`}
-                        className="btn btn-outline btn-icon"
-                        title="View Employee Profile"
-                        aria-label={`View ${e.full_name}`}
-                      >
+                      <Link href={`/employees/${e.id}`} className="btn btn-outline btn-icon" title="View Employee Profile" aria-label={`View ${e.full_name}`}>
                         <Eye size={14} />
                       </Link>
                       {user?.is_admin && (
                         <>
-                          <Link
-                            href={`/employees/${e.id}/edit`}
-                            className="btn btn-outline btn-icon"
-                            title="Edit Employee"
-                            aria-label={`Edit ${e.full_name}`}
-                          >
+                          <Link href={`/employees/${e.id}/edit`} className="btn btn-outline btn-icon" title="Edit Employee" aria-label={`Edit ${e.full_name}`}>
                             <Pencil size={14} />
                           </Link>
-                          <button
-                            type="button"
-                            className="btn btn-danger btn-icon"
-                            title="Delete Employee"
-                            aria-label={`Delete ${e.full_name}`}
-                            onClick={() => setConfirmDel({ open: true, id: e.id, name: `${e.employee_id} - ${e.full_name}` })}
-                          >
+                          <button type="button" className="btn btn-danger btn-icon" title="Delete Employee" aria-label={`Delete ${e.full_name}`} onClick={() => setConfirmDel({ open: true, id: e.id, name: `${e.employee_id} - ${e.full_name}` })}>
                             <Trash2 size={14} />
                           </button>
                         </>
@@ -311,7 +185,7 @@ export default function EmployeesListPage() {
               ))}
               {data.employees.length === 0 && (
                 <tr>
-                  <td colSpan={6}>No employees match the selected criteria.</td>
+                  <td colSpan={7}>No employees match the selected search or status.</td>
                 </tr>
               )}
             </tbody>

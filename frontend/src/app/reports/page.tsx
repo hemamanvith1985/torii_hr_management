@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import { ModuleExcelTools } from "@/components/ModuleExcelTools";
+import { ReportsTabs } from "@/components/SectionTabs";
 import { apiFetch } from "@/lib/api";
 import { MONTHS } from "@/lib/format";
 
@@ -37,9 +38,10 @@ export default function ReportsHubPage() {
 
   return (
     <AppShell pageTitle="Reports & Downloads">
+      <ReportsTabs active="hub" />
       <div className="card">
         <div className="card-header">
-          <h2 className="card-title">Report Generator &amp; Exports (Excel / PDF)</h2>
+          <h2 className="card-title">Report Generator &amp; Exports</h2>
           <ModuleExcelTools
             moduleKey={reportKey}
             hideImport
@@ -65,17 +67,9 @@ export default function ReportsHubPage() {
               {MONTHS.map((m, i) => <option key={m} value={String(i + 1)}>{m}</option>)}
             </select>
           </div>
-          <div className="field">
-            <label>Department</label>
-            <select value={department} onChange={(e) => setDepartment(e.target.value)}>
-              <option value="">All Departments</option>
-              {(data?.departments || []).map((d: string) => <option key={d} value={d}>{d}</option>)}
-            </select>
-          </div>
-          <div className="field"><label>Employee Name</label><input value={empName} onChange={(e) => setEmpName(e.target.value)} /></div>
-          <div className="field" style={{ maxWidth: 130 }}><label>Employee ID</label><input value={empId} onChange={(e) => setEmpId(e.target.value)} /></div>
-          <div className="field" style={{ maxWidth: 150 }}><label>From Date</label><input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} /></div>
-          <div className="field" style={{ maxWidth: 150 }}><label>To Date</label><input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} /></div>
+          <div className="field"><label>Search Employee</label><input value={empName} onChange={(e) => setEmpName(e.target.value)} placeholder="Employee Name..." /></div>
+          <div className="field" style={{ maxWidth: 145 }}><label>From Date</label><input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} /></div>
+          <div className="field" style={{ maxWidth: 145 }}><label>To Date</label><input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} /></div>
         </div>
       </div>
 

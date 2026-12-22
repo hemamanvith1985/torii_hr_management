@@ -360,6 +360,14 @@ export function ensureSchemaAndDefaults(db: Database.Database): void {
       deleted_by_id INTEGER NULL REFERENCES auth_user(id) ON DELETE SET NULL,
       restored_by_id INTEGER NULL REFERENCES auth_user(id) ON DELETE SET NULL
     );
+
+    CREATE TABLE IF NOT EXISTS hr_calendarday (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      date TEXT NOT NULL UNIQUE,
+      day_type TEXT NOT NULL DEFAULT 'Working Day',
+      title TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL
+    );
   `);
 
   const now = new Date().toISOString();

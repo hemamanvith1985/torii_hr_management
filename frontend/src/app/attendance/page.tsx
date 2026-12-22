@@ -6,14 +6,13 @@ import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import { ConfirmActionModal } from "@/components/Modal";
 import { ModuleExcelTools } from "@/components/ModuleExcelTools";
-import { ModuleRecycleBin } from "@/components/ModuleRecycleBin";
+import { AttendanceTabs } from "@/components/SectionTabs";
 import { apiFetch } from "@/lib/api";
 import { fmtDate, todayIsoClient } from "@/lib/format";
 
 export default function DailyAttendancePage() {
   const { user, refreshAuth } = useAuth();
   const [selectedDate, setSelectedDate] = useState(todayIsoClient());
-  const [department, setDepartment] = useState("");
   const [q, setQ] = useState("");
   const [data, setData] = useState<any>(null);
   const [drafts, setDrafts] = useState<Record<number, { attendance_status: string; leave_type: string; day_mode: string; remarks: string }>>({});
@@ -24,7 +23,6 @@ export default function DailyAttendancePage() {
 
   const load = useCallback(async () => {
     const params = new URLSearchParams({ date: selectedDate });
-    if (department) params.set("department", department);
     if (q) params.set("q", q);
     const res = await apiFetch(`/api/attendance?${params.toString()}`);
     setData(res);
@@ -39,7 +37,7 @@ export default function DailyAttendancePage() {
     });
     setDrafts(init);
     setReviewBanner(false);
-  }, [selectedDate, department, q]);
+  }, [selectedDate, q]);
 
   useEffect(() => {
     if (user) void load();
@@ -106,12 +104,13 @@ export default function DailyAttendancePage() {
   };
 
   return (
-    <AppShell pageTitle="Daily Staff Attendance">
+    <AppShell pageTitle="Attendance">
+      <AttendanceTabs active="daily" />
       {msg && <div className={`alert alert-${msg.type}`}>{msg.text}</div>}
 
       <div className="card">
         <div className="card-header">
-          <h2 className="card-title">Attendance for {fmtDate(selectedDate)}</h2>
+          <h2 className="card-title">Daily Attendance — {fmtDate(selectedDate)}</h2>
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             {data && (
               <>
@@ -121,39 +120,30 @@ export default function DailyAttendancePage() {
             )}
             <ModuleExcelTools
               moduleKey="daily_attendance"
-              exportQuery={`date=${selectedDate}&department=${encodeURIComponent(department)}&q=${encodeURIComponent(q)}`}
+              exportQuery={`date=${selectedDate}&q=${encodeURIComponent(q)}`}
             />
           </div>
         </div>
 
         <div className="filter-bar">
           <div className="field" style={{ maxWidth: 180 }}>
-            <label>Select Date</label>
+            <label>Date</label>
             <input type="date" value={selectedDate} onChange={(e) => setSelectedDate(e.target.value)} />
           </div>
           <div className="field">
-            <label>Department</label>
-            <select value={department} onChange={(e) => setDepartment(e.target.value)}>
-              <option value="">All Departments</option>
-              {(data?.departments || []).map((d: string) => (
-                <option key={d} value={d}>{d}</option>
-              ))}
-            </select>
-          </div>
-          <div className="field">
-            <label>Search Employee</label>
-            <input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name or ID..." />
+            <label>Search</label>
+            <input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by ID, Name or Department..." />
           </div>
           {user?.is_admin && (
             <button type="button" className="btn btn-outline btn-sm" onClick={markUnrecordedPresent}>
-              Mark Unrecorded as Present (Review)
+              Mark All Present (Review)
             </button>
           )}
         </div>
 
         {reviewBanner && (
           <div className="alert alert-warning">
-            <strong>Review Required:</strong> Unrecorded rows were prefilled as Present. Review before clicking Save Attendance below.
+            <strong>Review Required:</strong> Unrecorded rows were prefilled as Present. Review and click Save Attendance below.
           </div>
         )}
 
@@ -245,19 +235,16 @@ export default function DailyAttendancePage() {
             </table>
           </div>
           {user?.is_admin && (
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 14 }}>
-              <span style={{ fontSize: 12.5, color: "var(--muted-text)" }}>Unrecorded rows stay unrecorded and are never treated as Present or Absent.</span>
+            <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 14 }}>
               <button type="submit" className="btn btn-primary">Save Attendance for {fmtDate(selectedDate)}</button>
             </div>
           )}
         </form>
       </div>
 
-      {data && <ModuleRecycleBin items={data.deleted_items} moduleTitle="Attendance Records" onChanged={() => void load()} />}
-
       {editItem && (
         <div className="torii-modal-backdrop" onClick={() => setEditItem(null)}>
-          <div className="torii-modal" style={{ maxWidth: 500 }} onClick={(e) => e.stopPropagation()}>
+          <div className="torii-modal" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
             <div className="torii-modal-header">
               <h3 className="torii-modal-title">Edit Attendance — {editItem.full_name}</h3>
               <button type="button" className="torii-modal-close" onClick={() => setEditItem(null)}>&times;</button>

@@ -49,9 +49,9 @@ router.get("/", requireModuleAccess("employees"), (req, res) => {
   let sql = "SELECT * FROM hr_employee WHERE is_deleted = 0 AND is_archived = ?";
   const args: any[] = [showArchived];
   if (q) {
-    sql += " AND (employee_id LIKE ? OR faculty_id LIKE ? OR full_name LIKE ? OR torii_email LIKE ? OR mobile_number LIKE ?)";
+    sql += " AND (employee_id LIKE ? OR faculty_id LIKE ? OR full_name LIKE ? OR department LIKE ? OR designation LIKE ? OR torii_email LIKE ? OR mobile_number LIKE ?)";
     const pat = `%${q}%`;
-    args.push(pat, pat, pat, pat, pat);
+    args.push(pat, pat, pat, pat, pat, pat, pat);
   }
   if (dept) {
     sql += " AND lower(department) = lower(?)";

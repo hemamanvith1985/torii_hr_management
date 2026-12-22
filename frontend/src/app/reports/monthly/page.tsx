@@ -1,10 +1,10 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import { ModuleExcelTools } from "@/components/ModuleExcelTools";
+import { ReportsTabs } from "@/components/SectionTabs";
 import { apiFetch } from "@/lib/api";
 import { MONTHS, fmtNum } from "@/lib/format";
 
@@ -29,7 +29,8 @@ export default function MonthlyReportPage() {
   }, [user, load]);
 
   return (
-    <AppShell pageTitle={`Monthly Attendance Report — ${MONTHS[month - 1]} ${year}`}>
+    <AppShell pageTitle={`Monthly Attendance — ${MONTHS[month - 1]} ${year}`}>
+      <ReportsTabs active="monthly" />
       <div className="filter-bar">
         <div className="field" style={{ maxWidth: 160 }}>
           <label>Month</label>
@@ -42,24 +43,14 @@ export default function MonthlyReportPage() {
           <input type="number" value={year} min={2020} max={2035} onChange={(e) => setYear(Number(e.target.value) || year)} />
         </div>
         <div className="field">
-          <label>Department</label>
-          <select value={department} onChange={(e) => setDepartment(e.target.value)}>
-            <option value="">All Departments</option>
-            {(data?.departments || []).map((d: string) => <option key={d} value={d}>{d}</option>)}
-          </select>
-        </div>
-        <div className="field">
           <label>Search Employee</label>
           <input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name or ID..." />
         </div>
         <div className="action-group" style={{ marginLeft: "auto" }}>
           <ModuleExcelTools
             moduleKey="monthly_reports"
-            exportQuery={`year=${year}&month=${month}&department=${encodeURIComponent(department)}&q=${encodeURIComponent(q)}`}
+            exportQuery={`year=${year}&month=${month}&q=${encodeURIComponent(q)}`}
           />
-          <Link href={`/reports/monthly-statement?year=${year}&month=${month}`} className="btn btn-primary btn-sm">
-            Open Monthly HR Statement
-          </Link>
         </div>
       </div>
 

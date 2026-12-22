@@ -337,6 +337,23 @@ test("Django pbkdf2_sha256 compatibility & end-to-end HRMS workflows", async () 
     assert.equal(upOne.full_name, "Sample Upload One");
     assert.equal(upOne.date_of_joining, "2025-01-01");
     assert.equal(empList.json.employees.some((e: any) => e.employee_id === "0092"), true);
+
+    // 12. Test Monthly Holidays & Working Days Calendar + Unified Employee Search
+    const calSave = await reqWithCookie(
+      baseUrl,
+      "/api/attendance/calendar",
+      { method: "POST", body: JSON.stringify({ date: "2026-12-25", day_type: "Holiday", title: "Christmas" }) },
+      cookie
+    );
+    assert.equal(calSave.status, 200);
+    const calGet = await reqWithCookie(baseUrl, "/api/attendance/calendar?year=2026&month=12", {}, cookie);
+    assert.equal(calGet.status, 200);
+    assert.equal(calGet.json.summary.holidays, 1);
+    assert.equal(calGet.json.days.find((d: any) => d.date === "2026-12-25").title, "Christmas");
+
+    const deptSearch = await reqWithCookie(baseUrl, "/api/employees?q=Engineering", {}, cookie);
+    assert.equal(deptSearch.status, 200);
+    assert.equal(deptSearch.json.employees.some((e: any) => e.employee_id === "0091"), true);
   } finally {
     server.close();
   }
