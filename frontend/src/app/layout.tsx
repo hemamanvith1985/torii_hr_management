@@ -3,8 +3,11 @@ import "./globals.css";
 import { AuthProvider } from "@/components/AuthContext";
 
 export const metadata: Metadata = {
-  title: "Torii HR Management System",
-  description: "Torii Minds LLP — Human Resource Management System",
+  title: "Torii Minds HRM",
+  description: "Torii Minds HRM — Smart Workforce, Attendance & Leave Portal",
+  icons: {
+    icon: "/img/torii_logo.png",
+  },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

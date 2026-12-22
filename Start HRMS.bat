@@ -1,4 +1,4 @@
 @echo off
-title TORII HR Management System
+title Torii Minds HRM
 cd /d "%~dp0"
 call "%~dp0Start Website.bat"

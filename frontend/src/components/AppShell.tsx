@@ -51,6 +51,10 @@ export function AppShell({ pageTitle, children }: { pageTitle: string; children:
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
 
+  useEffect(() => {
+    document.title = pageTitle ? `${pageTitle} | Torii Minds HRM` : "Torii Minds HRM";
+  }, [pageTitle]);
+
   const isActive = (prefix: string, exact = false) => {
     if (exact) return pathname === prefix;
     return pathname === prefix || pathname.startsWith(`${prefix}/`);
