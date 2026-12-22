@@ -750,6 +750,74 @@ export function executeStagedImport(
     return undefined;
   };
 
+  const insertEmployeeRecord = (params: {
+    eid: string;
+    fname: string;
+    first?: string;
+    last?: string;
+    facultyId?: string;
+    dob?: string | null;
+    gender?: string;
+    maritalStatus?: string;
+    mobile?: string;
+    emergency?: string;
+    personalEmail?: string;
+    collegeEmail?: string;
+    toriiEmail?: string;
+    address?: string;
+    department?: string;
+    designation?: string;
+    doj?: string | null;
+    employmentType?: string;
+    workingLocation?: string;
+    prevExp?: string;
+    totalExp?: string;
+    reportingManager?: string;
+    ugQual?: string;
+    ugUniv?: string;
+    ugYear?: string;
+    pgQual?: string;
+    pgUniv?: string;
+    pgYear?: string;
+    addQual?: string;
+    pan?: string;
+    aadhaar?: string;
+    pfNps?: string;
+    bankAcc?: string;
+    bankName?: string;
+    bankBranch?: string;
+    ifsc?: string;
+    salaryNotes?: string;
+    status?: string;
+  }): number => {
+    const info = db
+      .prepare(
+        `INSERT INTO hr_employee (
+          employee_id, faculty_id, full_name, first_name, last_name, date_of_birth, gender, marital_status,
+          mobile_number, emergency_contact_number, personal_email, college_email, torii_email, address, photo_filename,
+          department, designation, date_of_joining, employment_type, working_location, previous_experience, total_experience,
+          reporting_manager, ug_qualification, ug_university, ug_passing_year, pg_qualification, pg_university, pg_passing_year,
+          additional_qualifications, pan_number, aadhaar_number, pf_nps_number, bank_account_details, bank_name, bank_branch,
+          ifsc_code, salary_notes, employee_status, is_archived, is_deleted, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)`
+      )
+      .run(
+        params.eid, params.facultyId || "", params.fname, params.first || "", params.last || "",
+        params.dob ?? null, params.gender || "", params.maritalStatus || "",
+        params.mobile || "", params.emergency || "",
+        params.personalEmail || "", params.collegeEmail || "", params.toriiEmail || "", params.address || "",
+        params.department || "", params.designation || "", params.doj ?? null,
+        params.employmentType || "", params.workingLocation || "", params.prevExp || "", params.totalExp || "",
+        params.reportingManager || "",
+        params.ugQual || "", params.ugUniv || "", params.ugYear || "",
+        params.pgQual || "", params.pgUniv || "", params.pgYear || "",
+        params.addQual || "", params.pan || "", params.aadhaar || "", params.pfNps || "",
+        params.bankAcc || "", params.bankName || "", params.bankBranch || "",
+        params.ifsc || "", params.salaryNotes || "", params.status || "Active", now, now
+      );
+    return Number(info.lastInsertRowid);
+  };
+
   db.transaction(() => {
     for (const sMeta of meta.sheets) {
       const ov = overrideMap.get(sMeta.sheet_name);
@@ -873,32 +941,46 @@ export function executeStagedImport(
             importedHere += 1;
             rowsUpdated += 1;
           } else {
-            db.prepare(
-              `INSERT INTO hr_employee (
-                employee_id, faculty_id, full_name, first_name, last_name, date_of_birth, gender, marital_status,
-                mobile_number, emergency_contact_number, personal_email, college_email, torii_email, address,
-                department, designation, date_of_joining, employment_type, working_location, previous_experience, total_experience,
-                reporting_manager, ug_qualification, ug_university, ug_passing_year, pg_qualification, pg_university, pg_passing_year,
-                additional_qualifications, pan_number, aadhaar_number, pf_nps_number, bank_account_details, bank_name, bank_branch,
-                ifsc_code, salary_notes, employee_status, is_archived, is_deleted, created_at, updated_at
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)`
-            ).run(
-              eid, cleanText(rowData.faculty_id), fname, rawFirst, rawLast,
-              dob, cleanText(rowData.gender), cleanText(rowData.marital_status),
-              cleanText(rowData.mobile_number), cleanText(rowData.emergency_contact_number),
-              cleanText(rowData.personal_email), cleanText(rowData.college_email),
-              cleanText(rowData.torii_email), cleanText(rowData.address),
-              cleanText(rowData.department), cleanText(rowData.designation), doj,
-              cleanText(rowData.employment_type), cleanText(rowData.working_location),
-              cleanText(rowData.previous_experience), cleanText(rowData.total_experience),
-              cleanText(rowData.reporting_manager),
-              cleanText(rowData.ug_qualification), cleanText(rowData.ug_university), cleanText(rowData.ug_passing_year),
-              cleanText(rowData.pg_qualification), cleanText(rowData.pg_university), cleanText(rowData.pg_passing_year),
-              cleanText(rowData.additional_qualifications),
-              cleanText(rowData.pan_number), cleanText(rowData.aadhaar_number), cleanText(rowData.pf_nps_number),
-              cleanText(rowData.bank_account_details), cleanText(rowData.bank_name), cleanText(rowData.bank_branch),
-              cleanText(rowData.ifsc_code), cleanText(rowData.salary_notes), empStatus || "Active", now, now
-            );
+            insertEmployeeRecord({
+              eid,
+              facultyId: cleanText(rowData.faculty_id),
+              fname,
+              first: rawFirst,
+              last: rawLast,
+              dob,
+              gender: cleanText(rowData.gender),
+              maritalStatus: cleanText(rowData.marital_status),
+              mobile: cleanText(rowData.mobile_number),
+              emergency: cleanText(rowData.emergency_contact_number),
+              personalEmail: cleanText(rowData.personal_email),
+              collegeEmail: cleanText(rowData.college_email),
+              toriiEmail: cleanText(rowData.torii_email),
+              address: cleanText(rowData.address),
+              department: cleanText(rowData.department),
+              designation: cleanText(rowData.designation),
+              doj,
+              employmentType: cleanText(rowData.employment_type),
+              workingLocation: cleanText(rowData.working_location),
+              prevExp: cleanText(rowData.previous_experience),
+              totalExp: cleanText(rowData.total_experience),
+              reportingManager: cleanText(rowData.reporting_manager),
+              ugQual: cleanText(rowData.ug_qualification),
+              ugUniv: cleanText(rowData.ug_university),
+              ugYear: cleanText(rowData.ug_passing_year),
+              pgQual: cleanText(rowData.pg_qualification),
+              pgUniv: cleanText(rowData.pg_university),
+              pgYear: cleanText(rowData.pg_passing_year),
+              addQual: cleanText(rowData.additional_qualifications),
+              pan: cleanText(rowData.pan_number),
+              aadhaar: cleanText(rowData.aadhaar_number),
+              pfNps: cleanText(rowData.pf_nps_number),
+              bankAcc: cleanText(rowData.bank_account_details),
+              bankName: cleanText(rowData.bank_name),
+              bankBranch: cleanText(rowData.bank_branch),
+              ifsc: cleanText(rowData.ifsc_code),
+              salaryNotes: cleanText(rowData.salary_notes),
+              status: empStatus || "Active",
+            });
             importedHere += 1;
             rowsAdded += 1;
           }
@@ -906,13 +988,15 @@ export function executeStagedImport(
           let emp = findEmployee(eid, fname);
           if (!emp && eid && fname) {
             const doj = parseFlexibleDate(rowData.date_of_joining, defaultYear).start;
-            const res = db
-              .prepare(
-                `INSERT INTO hr_employee (employee_id, full_name, department, designation, date_of_joining, employee_status, is_archived, is_deleted, created_at, updated_at)
-                 VALUES (?, ?, ?, ?, ?, 'Resigned', 0, 0, ?, ?)`
-              )
-              .run(eid, fname, String(rowData.department || ""), String(rowData.designation || ""), doj, now, now);
-            emp = db.prepare("SELECT * FROM hr_employee WHERE id = ?").get(Number(res.lastInsertRowid)) as Record<string, any>;
+            const newId = insertEmployeeRecord({
+              eid,
+              fname,
+              department: cleanText(rowData.department),
+              designation: cleanText(rowData.designation),
+              doj,
+              status: "Resigned",
+            });
+            emp = db.prepare("SELECT * FROM hr_employee WHERE id = ?").get(newId) as Record<string, any>;
           }
           if (!emp) {
             skippedHere += 1;
