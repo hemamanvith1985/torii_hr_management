@@ -220,7 +220,7 @@ export function generateReportDataset(reportKey: string, params: ReportFilterPar
       "Designation", "Department Name", "Date of Birth", "Date of Joining", "Father Name", "Gender",
       "Religion", "Caste", "Category", "PG Stream", "PG Course", "PG University", "PG Year of Passing",
       "UG Stream", "UG Course/Branch/Combination", "UG University", "UG Year of Passing", "Others",
-      "Teaching Experience (Years)", "Industry Experience (Years)", "Research Experience (Years)", "Any Other Experience (Years)",
+      "Teaching Experience as Lecturer/Assistant Professor (Years)", "Industry Experience (Years)", "Research Experience (Years)", "Any Other Experience (Years)",
       "Mobile Number", "E-Mail (NCET Mail ID)", "E-Mail (Gmail ID)", "E-Mail (Torii Mail ID)", "Address",
     ];
     if (isAdmin && reportKey === "employee_master") {
@@ -695,6 +695,47 @@ export async function exportGenericPdfBuffer(title: string, headers: string[], r
 
     const startX = 24;
     const totalW = 841.89 - 48;
+
+    // Wide datasets (e.g. 42-column Employee Master Details) render as structured profile cards so text stays crisp and readable
+    if (headers.length > 16) {
+      if (rows.length === 0) {
+        doc.fillColor("#000000").font("Helvetica").fontSize(9.5).text("No matching employee records found.");
+        doc.end();
+        return;
+      }
+      const colsPerRow = 3;
+      const cellW = totalW / colsPerRow;
+      rows.forEach((row, idx) => {
+        if (idx > 0 && doc.y > 460) doc.addPage();
+        const headingText = `${row[0] ? `#${row[0]} — ` : ""}${row[2] || "Employee"} (${row[1] || "—"})`;
+        if (doc.y > 510) doc.addPage();
+        const headerY = doc.y;
+        doc.rect(startX, headerY, totalW, 20).fill("#0F1E36");
+        doc.fillColor("#FFFFFF").font("Helvetica-Bold").fontSize(8.5).text(headingText, startX + 8, headerY + 5, { width: totalW - 16 });
+        let y = headerY + 20;
+
+        for (let i = 0; i < headers.length; i += colsPerRow) {
+          const rowH = 26;
+          if (y + rowH > 565) {
+            doc.addPage();
+            y = 24;
+          }
+          for (let c = 0; c < colsPerRow; c += 1) {
+            const idxField = i + c;
+            if (idxField >= headers.length) break;
+            const x = startX + c * cellW;
+            doc.rect(x, y, cellW, rowH).stroke("#CBD5E1");
+            doc.fillColor("#4B5563").font("Helvetica-Bold").fontSize(6.5).text(headers[idxField], x + 5, y + 4, { width: cellW - 10, ellipsis: true });
+            doc.fillColor("#0F172A").font("Helvetica").fontSize(7.5).text(String(row[idxField] ?? "—") || "—", x + 5, y + 14, { width: cellW - 10, ellipsis: true });
+          }
+          y += rowH;
+        }
+        doc.y = y + 10;
+      });
+      doc.end();
+      return;
+    }
+
     const colW = totalW / Math.max(1, headers.length);
     let y = doc.y;
 

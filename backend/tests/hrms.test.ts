@@ -527,6 +527,21 @@ test("Django pbkdf2_sha256 compatibility & end-to-end HRMS workflows", async () 
       body: JSON.stringify({ username: "admin@toriiminds.local", password: okForgot.json.generated_password }),
     });
     assert.equal(newLogin.status, 200);
+
+    // 42-column Employee Master Details report & template check
+    const { generateReportDataset, exportGenericExcelBuffer, exportGenericPdfBuffer } = await import("../src/services/reports.js");
+    const masterDs = generateReportDataset("employee_master", {}, true);
+    assert.equal(masterDs.headers.length, 42);
+    assert.equal(masterDs.headers[0], "Sl. No.");
+    assert.equal(masterDs.headers[1], "Faculty ID");
+    assert.equal(masterDs.headers[2], "Staff Full Name");
+    assert.equal(masterDs.headers[24], "Teaching Experience as Lecturer/Assistant Professor (Years)");
+    assert.equal(masterDs.headers[41], "IFSC Code");
+    assert.equal(masterDs.rows[0][0], "1");
+    const masterXlsx = await exportGenericExcelBuffer(masterDs.title, masterDs.headers, masterDs.rows);
+    const masterPdf = await exportGenericPdfBuffer(masterDs.title, masterDs.headers, masterDs.rows);
+    assert.ok(masterXlsx.length > 1000);
+    assert.ok(masterPdf.subarray(0, 4).toString("utf-8") === "%PDF");
   } finally {
     server.close();
   }

@@ -21,13 +21,14 @@ export function SectionTabs({
   );
 }
 
-export function EmployeesTabs({ active }: { active: "directory" | "resigned" }) {
+export function EmployeesTabs({ active }: { active: "directory" | "master" | "resigned" }) {
   const { user } = useAuth();
   const p = user?.permissions;
   return (
     <SectionTabs
       tabs={[
         { label: "Employee Directory", href: "/employees", active: active === "directory", show: Boolean(p?.employees) },
+        { label: "Employee Master Details", href: "/employees/master", active: active === "master", show: Boolean(p?.employees) },
         { label: "Resigned Employees", href: "/resigned", active: active === "resigned", show: Boolean(p?.resigned) },
       ]}
     />

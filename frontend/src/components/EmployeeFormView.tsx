@@ -73,10 +73,10 @@ export function EmployeeFormView({ mode, empId }: { mode: "Add" | "Edit"; empId?
   const tabs: Array<{ key: FormTab; label: string }> = [
     { key: "personal", label: "1. Personal Details" },
     { key: "employment", label: "2. Employment Details" },
-    { key: "education", label: "3. Education" },
-    { key: "experience", label: "4. Experience" },
+    { key: "education", label: "3. Educational Qualifications" },
+    { key: "experience", label: "4. Experience Details" },
     { key: "contact", label: "5. Contact Details" },
-    { key: "confidential", label: "6. Confidential & Bank" },
+    { key: "confidential", label: "6. Confidential & Bank Details" },
   ];
 
   return (
@@ -183,7 +183,7 @@ export function EmployeeFormView({ mode, empId }: { mode: "Add" | "Edit"; empId?
 
           {tab === "experience" && (
             <div className="form-grid">
-              <div className="form-group"><label>Teaching Experience (Years)</label><input value={form.teaching_experience_years} onChange={set("teaching_experience_years")} /></div>
+              <div className="form-group"><label>Teaching Experience as Lecturer/Assistant Professor (Years)</label><input value={form.teaching_experience_years} onChange={set("teaching_experience_years")} /></div>
               <div className="form-group"><label>Industry Experience (Years)</label><input value={form.industry_experience_years} onChange={set("industry_experience_years")} /></div>
               <div className="form-group"><label>Research Experience (Years)</label><input value={form.research_experience_years} onChange={set("research_experience_years")} /></div>
               <div className="form-group"><label>Any Other Experience (Years)</label><input value={form.other_experience_years} onChange={set("other_experience_years")} /></div>

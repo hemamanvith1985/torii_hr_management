@@ -35,6 +35,9 @@ function maskEmployeeForRole(emp: Record<string, any>, isAdmin: boolean) {
   clone.bank_branch = emp.bank_branch ? "Restricted" : "";
   clone.ifsc_code = maskSensitiveText(emp.ifsc_code);
   clone.salary_notes = emp.salary_notes ? "Restricted" : "";
+  clone.religion = emp.religion ? "Restricted" : "";
+  clone.caste = emp.caste ? "Restricted" : "";
+  clone.category = emp.category ? "Restricted" : "";
   return clone;
 }
 
@@ -270,12 +273,13 @@ router.put("/:id", requireAdmin, upload.single("photo_file"), (req, res) => {
       updated_at=? WHERE id=?`
   ).run(
     employeeId, body.faculty_id ?? existing.faculty_id, fullName, body.title ?? existing.title ?? "", body.first_name ?? existing.first_name, body.last_name ?? existing.last_name,
-    body.date_of_birth || null, body.gender ?? existing.gender,
+    body.date_of_birth !== undefined ? (body.date_of_birth || null) : existing.date_of_birth, body.gender ?? existing.gender,
     body.father_name ?? existing.father_name ?? "", body.religion ?? existing.religion ?? "", body.caste ?? existing.caste ?? "", body.category ?? existing.category ?? "", body.marital_status ?? existing.marital_status,
     body.mobile_number ?? existing.mobile_number, body.emergency_contact_number ?? existing.emergency_contact_number,
     body.personal_email ?? existing.personal_email, body.college_email ?? existing.college_email, body.torii_email ?? existing.torii_email,
     body.address ?? existing.address, body.linkedin_url ?? existing.linkedin_url ?? "", newPhoto || existing.photo_filename,
-    body.department ?? existing.department, body.designation ?? existing.designation, body.date_of_joining || null,
+    body.department ?? existing.department, body.designation ?? existing.designation,
+    body.date_of_joining !== undefined ? (body.date_of_joining || null) : existing.date_of_joining,
     body.employment_type ?? existing.employment_type, body.working_location ?? existing.working_location,
     body.previous_experience ?? existing.previous_experience, body.total_experience ?? existing.total_experience,
     body.teaching_experience_years ?? existing.teaching_experience_years ?? "", body.industry_experience_years ?? existing.industry_experience_years ?? "",

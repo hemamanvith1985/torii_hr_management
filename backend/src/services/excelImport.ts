@@ -62,7 +62,7 @@ export const TARGET_FIELD_OPTIONS: Record<string, Array<{ value: string; label: 
     { value: "ug_university", label: "UG University" },
     { value: "ug_passing_year", label: "UG Year of Passing" },
     { value: "additional_qualifications", label: "Others" },
-    { value: "teaching_experience_years", label: "Teaching Experience (Years)" },
+    { value: "teaching_experience_years", label: "Teaching Experience as Lecturer/Assistant Professor (Years)" },
     { value: "industry_experience_years", label: "Industry Experience (Years)" },
     { value: "research_experience_years", label: "Research Experience (Years)" },
     { value: "other_experience_years", label: "Any Other Experience (Years)" },
@@ -346,7 +346,12 @@ function classifySheet(sheetName: string, sheet?: XLSX.WorkSheet): string {
       }
       const line = cells.join(" | ");
       if (!line) continue;
-      const hasId = line.includes("employee id") || line.includes("emp id") || line.includes("emp. id") || line.includes("staff id");
+      const hasId =
+        line.includes("employee id") ||
+        line.includes("emp id") ||
+        line.includes("emp. id") ||
+        line.includes("staff id") ||
+        line.includes("faculty id");
       const hasName = line.includes("full name") || line.includes("employee name") || line.includes("staff name") || line.includes("staff full name");
       if (line.includes("attendance status")) return "daily_attendance";
       if (line.includes("resignation date") || line.includes("last working date")) return "resigned_employees";
