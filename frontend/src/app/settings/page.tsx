@@ -116,8 +116,8 @@ export default function SettingsPage() {
                 <input value={newUser.full_name} onChange={(e) => setNewUser({ ...newUser, full_name: e.target.value })} required />
               </div>
               <div className="form-group" style={{ marginBottom: 10 }}>
-                <label>Email *</label>
-                <input type="email" value={newUser.email} onChange={(e) => setNewUser({ ...newUser, email: e.target.value })} required />
+                <label>User ID / Email *</label>
+                <input type="text" value={newUser.email} onChange={(e) => setNewUser({ ...newUser, email: e.target.value })} placeholder="e.g. hr_exec or hr@toriiminds.com" required />
               </div>
               <div className="form-group" style={{ marginBottom: 10 }}>
                 <label>Password (min 6 chars) *</label>

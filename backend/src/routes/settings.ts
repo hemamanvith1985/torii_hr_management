@@ -69,8 +69,8 @@ router.post("/users", requireAdmin, (req, res) => {
   const password = String(b.password || "");
   const role = b.role === "ADMIN" ? "ADMIN" : "NORMAL";
 
-  if (!email || !email.includes("@")) {
-    res.status(400).json({ error: "Valid email is required." });
+  if (!email || email.length < 3) {
+    res.status(400).json({ error: "Valid User ID or Email (min 3 characters) is required." });
     return;
   }
   if (!fullName || password.length < 6) {
@@ -78,7 +78,7 @@ router.post("/users", requireAdmin, (req, res) => {
     return;
   }
   if (db.prepare("SELECT id FROM auth_user WHERE lower(username) = ? OR lower(email) = ?").get(email, email)) {
-    res.status(400).json({ error: "A user with this email already exists." });
+    res.status(400).json({ error: "A user with this User ID or email already exists." });
     return;
   }
 

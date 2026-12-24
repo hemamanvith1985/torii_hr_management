@@ -78,10 +78,10 @@ router.post("/setup", (req, res) => {
 
 router.post("/login", (req, res) => {
   const db = getDb();
-  const email = String(req.body?.email || "").trim().toLowerCase();
+  const email = String(req.body?.email ?? req.body?.username ?? req.body?.user_id ?? "").trim().toLowerCase();
   const password = String(req.body?.password || "");
   if (!email || !password) {
-    res.status(400).json({ error: "Email and password are required." });
+    res.status(400).json({ error: "User ID / Email and password are required." });
     return;
   }
 
@@ -90,7 +90,7 @@ router.post("/login", (req, res) => {
     (db.prepare("SELECT * FROM auth_user WHERE lower(username) = ? LIMIT 1").get(email) as Record<string, any> | undefined);
 
   if (!userRow || !userRow.is_active || !verifyPasswordDjangoCompatible(password, userRow.password)) {
-    res.status(401).json({ error: "Invalid email address or password, or account is inactive." });
+    res.status(401).json({ error: "Invalid User ID / Email or password, or account is inactive." });
     return;
   }
 

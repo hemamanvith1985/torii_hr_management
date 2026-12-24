@@ -21,7 +21,7 @@ export default function LoginPage() {
     try {
       await apiFetch("/api/auth/login", {
         method: "POST",
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email: email.trim(), password }),
       });
       await refreshAuth();
       router.replace("/");
@@ -45,15 +45,15 @@ export default function LoginPage() {
 
         <form onSubmit={handleSubmit}>
           <div className="form-group" style={{ marginBottom: 14 }}>
-            <label htmlFor="loginEmail">Email Address</label>
+            <label htmlFor="loginEmail">User ID or Email Address</label>
             <input
               id="loginEmail"
-              type="email"
+              type="text"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
-              autoComplete="email"
-              placeholder="hr@toriiminds.com"
+              autoComplete="username"
+              placeholder="Enter User ID or Email Address"
             />
           </div>
 

@@ -67,6 +67,12 @@ async function main() {
     stdio: "inherit",
   });
 
+  // Wait for backend API health before launching Next.js so no proxy ECONNREFUSED occurs on startup
+  for (let i = 0; i < 40; i += 1) {
+    if (await isToriiHealthy(Number(backendPort))) break;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+
   const nextBin = path.join(rootDir, "node_modules", "next", "dist", "bin", "next");
   const frontend = spawn(process.execPath, [nextBin, "start", "-H", frontendHost, "-p", frontendPort], {
     cwd: path.join(rootDir, "frontend"),
