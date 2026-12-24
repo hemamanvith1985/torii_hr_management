@@ -31,14 +31,20 @@ export default function ReportsHubPage() {
     return p.toString();
   };
 
+  const [error, setError] = useState("");
+
   useEffect(() => {
     if (!user) return;
-    apiFetch(`/api/reports/hub?${queryParams()}`).then(setData);
+    setError("");
+    apiFetch(`/api/reports/hub?${queryParams()}`)
+      .then(setData)
+      .catch((err) => setError(err?.message || "Failed to load report."));
   }, [user, reportKey, year, month, department, empName, empId, fromDate, toDate]);
 
   return (
     <AppShell pageTitle="Reports & Downloads">
       <ReportsTabs active="hub" />
+      {error && <div className="alert alert-danger">{error}</div>}
       <div className="card">
         <div className="card-header">
           <h2 className="card-title">Report Generator &amp; Exports</h2>

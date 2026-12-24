@@ -64,5 +64,67 @@ export function getSecretKey(dataDir: string): string {
   return generated;
 }
 
+const RECOVERY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+export function formatRandomCode(groups = 3, groupLen = 4, prefix = "TORII"): string {
+  const bytes = crypto.randomBytes(groups * groupLen);
+  const parts: string[] = [];
+  for (let g = 0; g < groups; g += 1) {
+    let chunk = "";
+    for (let i = 0; i < groupLen; i += 1) {
+      chunk += RECOVERY_ALPHABET[bytes[g * groupLen + i] % RECOVERY_ALPHABET.length];
+    }
+    parts.push(chunk);
+  }
+  return prefix ? `${prefix}-${parts.join("-")}` : parts.join("-");
+}
+
+function parseRecoveryCodeContent(raw: string): string {
+  const match = raw.match(/TORII-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}/i);
+  if (match) return match[0].toUpperCase();
+  return raw.trim().toUpperCase();
+}
+
+function writeRecoveryCodeFile(filePath: string, code: string): void {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const body = [
+    "TORIIMINDS HRM SYSTEM — LOCAL PASSWORD RECOVERY CODE",
+    "====================================================",
+    "Keep this file private on your computer. Use the code below in",
+    "\"Forgot Password?\" on the login screen to reset or regenerate a password.",
+    "",
+    `RECOVERY CODE: ${code}`,
+    "",
+  ].join("\r\n");
+  fs.writeFileSync(filePath, body, "utf-8");
+}
+
+export function getOrCreateRecoveryCode(dataDir = resolveDataDir()): string {
+  const filePath = path.join(dataDir, "RECOVERY_CODE.txt");
+  if (fs.existsSync(filePath)) {
+    const parsed = parseRecoveryCodeContent(fs.readFileSync(filePath, "utf-8"));
+    if (/^TORII-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(parsed)) {
+      return parsed;
+    }
+  }
+  const code = formatRandomCode(3, 4, "TORII");
+  writeRecoveryCodeFile(filePath, code);
+  return code;
+}
+
+export function rotateRecoveryCode(dataDir = resolveDataDir()): string {
+  const filePath = path.join(dataDir, "RECOVERY_CODE.txt");
+  const code = formatRandomCode(3, 4, "TORII");
+  writeRecoveryCodeFile(filePath, code);
+  return code;
+}
+
+export function verifyRecoveryCode(candidate: string, dataDir = resolveDataDir()): boolean {
+  const expected = getOrCreateRecoveryCode(dataDir).replace(/[^A-Z0-9]/gi, "").toUpperCase();
+  const actual = String(candidate || "").replace(/[^A-Z0-9]/gi, "").toUpperCase();
+  if (!expected || actual.length !== expected.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(actual, "utf-8"), Buffer.from(expected, "utf-8"));
+}
+
 export const BACKEND_PORT = Number(process.env.TORII_BACKEND_PORT || process.env.BACKEND_PORT || 4000);
 export const BACKEND_HOST = process.env.TORII_BACKEND_HOST || "127.0.0.1";

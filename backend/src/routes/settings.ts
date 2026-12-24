@@ -178,6 +178,24 @@ router.put("/users/:id", requireAdmin, (req, res) => {
   res.json({ ok: true });
 });
 
+router.post("/users/:id/reset-password", requireAdmin, (req, res) => {
+  const db = getDb();
+  const uId = Number(req.params.id);
+  const u = db.prepare("SELECT * FROM auth_user WHERE id = ?").get(uId) as Record<string, any> | undefined;
+  if (!u) {
+    res.status(404).json({ error: "User not found." });
+    return;
+  }
+  const newPw = String(req.body?.new_password || "");
+  if (newPw.length < 6) {
+    res.status(400).json({ error: "New password must be at least 6 characters long." });
+    return;
+  }
+  db.prepare("UPDATE auth_user SET password = ? WHERE id = ?").run(hashPasswordDjangoCompatible(newPw), uId);
+  logAudit(req.hrUser, "PASSWORD_RESET", "User", uId, `Admin reset password for ${u.email || u.username}`);
+  res.json({ ok: true, message: `Password updated for ${u.email || u.username}.` });
+});
+
 // RECYCLE BIN
 router.get("/recycle-bin", requireAdmin, (req, res) => {
   const db = getDb();

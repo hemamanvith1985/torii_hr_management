@@ -1,6 +1,7 @@
 import cookieParser from "cookie-parser";
 import cors from "cors";
 import express from "express";
+import { getOrCreateRecoveryCode } from "./config/env.js";
 import { getDb } from "./db/connection.js";
 import { runAutomaticDailyBackup } from "./services/backup.js";
 import { attachAuth } from "./utils/auth.js";
@@ -30,8 +31,9 @@ export function createApp() {
   app.use(express.json({ limit: "20mb" }));
   app.use(express.urlencoded({ extended: true, limit: "20mb" }));
 
-  // Initialize DB schema once on startup
+  // Initialize DB schema & local recovery key once on startup
   getDb();
+  getOrCreateRecoveryCode();
 
   // Security headers
   app.use((_req, res, next) => {

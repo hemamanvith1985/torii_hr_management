@@ -7,6 +7,7 @@ Welcome to the **Toriiminds HRM System** (local Windows application running stri
 ## 1. Starting & Stopping the Website
 - **Start:** Double-click **`Start HRMS.bat`** (or the Desktop shortcut **Toriiminds HRM System**). Wait a few seconds and your browser opens automatically to `http://127.0.0.1:8080`.
 - **Stop:** Double-click **`Stop HRMS.bat`** before shutting down or updating software.
+- **Forgot Password?:** Click **Forgot Password?** on the Sign In screen, double-click **`Show Recovery Code.bat`** to get your local PC recovery code, and generate or set a new password.
 
 ---
 

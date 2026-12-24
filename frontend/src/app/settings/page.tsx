@@ -16,11 +16,17 @@ export default function SettingsPage() {
   const [tab, setTab] = useState<SettingsTab>("users");
   const [sysForm, setSysForm] = useState({ company_name: "Torii Minds LLP", session_timeout_minutes: 30, comp_off_expiry_days: 90, auto_backup_enabled: true, custom_backup_dir: "" });
   const [newUser, setNewUser] = useState({ email: "", full_name: "", password: "", role: "NORMAL" });
+  const [recoveryCode, setRecoveryCode] = useState("");
+  const [showRecoveryCode, setShowRecoveryCode] = useState(false);
   const [msg, setMsg] = useState<{ type: "success" | "danger"; text: string } | null>(null);
 
   const load = async () => {
-    const res = await apiFetch("/api/settings");
+    const [res, rec] = await Promise.all([
+      apiFetch("/api/settings"),
+      apiFetch("/api/auth/recovery-code").catch(() => null),
+    ]);
     setData(res);
+    if (rec?.code) setRecoveryCode(rec.code);
     if (res.sys_settings) {
       setSysForm({
         company_name: res.sys_settings.company_name || "Torii Minds LLP",
@@ -137,31 +143,84 @@ export default function SettingsPage() {
       )}
 
       {tab === "system" && (
-        <div className="card" style={{ maxWidth: 620 }}>
-          <div className="card-header"><h2 className="card-title">System &amp; Security Settings</h2></div>
-          <form onSubmit={saveSys}>
-            <div className="form-group" style={{ marginBottom: 10 }}>
-              <label>Company Name</label>
-              <input value={sysForm.company_name} onChange={(e) => setSysForm({ ...sysForm, company_name: e.target.value })} />
+        <div className="grid-2">
+          <div className="card">
+            <div className="card-header"><h2 className="card-title">System &amp; Security Settings</h2></div>
+            <form onSubmit={saveSys}>
+              <div className="form-group" style={{ marginBottom: 10 }}>
+                <label>Company Name</label>
+                <input value={sysForm.company_name} onChange={(e) => setSysForm({ ...sysForm, company_name: e.target.value })} />
+              </div>
+              <div className="form-group" style={{ marginBottom: 10 }}>
+                <label>Session Idle Timeout (Minutes)</label>
+                <input type="number" min={5} value={sysForm.session_timeout_minutes} onChange={(e) => setSysForm({ ...sysForm, session_timeout_minutes: Number(e.target.value) })} />
+              </div>
+              <div className="form-group" style={{ marginBottom: 10 }}>
+                <label>Comp Off Expiry Period (Days, 0 = No Expiry)</label>
+                <input type="number" min={0} value={sysForm.comp_off_expiry_days} onChange={(e) => setSysForm({ ...sysForm, comp_off_expiry_days: Number(e.target.value) })} />
+              </div>
+              <div className="form-group" style={{ marginBottom: 10 }}>
+                <label>Custom Backup Folder (Optional)</label>
+                <input value={sysForm.custom_backup_dir} onChange={(e) => setSysForm({ ...sysForm, custom_backup_dir: e.target.value })} placeholder="Default: %LOCALAPPDATA%\ToriiHRMS\backups" />
+              </div>
+              <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, marginBottom: 12 }}>
+                <input type="checkbox" checked={sysForm.auto_backup_enabled} onChange={(e) => setSysForm({ ...sysForm, auto_backup_enabled: e.target.checked })} />
+                Enable Automatic Daily Backup
+              </label>
+              <button type="submit" className="btn btn-primary btn-sm">Save System Settings</button>
+            </form>
+          </div>
+
+          <div className="card">
+            <div className="card-header"><h2 className="card-title">Local Password Recovery Key</h2></div>
+            <p style={{ fontSize: 12.5, opacity: 0.85, marginBottom: 12, lineHeight: 1.5 }}>
+              Use this offline recovery code inside <strong>Forgot Password?</strong> on the Login screen whenever you need to regenerate your password. It is also stored privately on your PC in <code>%LOCALAPPDATA%\ToriiHRMS\RECOVERY_CODE.txt</code> (or double-click <code>Show Recovery Code.bat</code>).
+            </p>
+            <div className="form-group" style={{ marginBottom: 12 }}>
+              <label>Current Recovery Code</label>
+              <div className="pw-wrap">
+                <input
+                  type={showRecoveryCode ? "text" : "password"}
+                  value={recoveryCode || "Loading..."}
+                  readOnly
+                />
+                <button type="button" className="pw-toggle" onClick={() => setShowRecoveryCode((v) => !v)}>
+                  {showRecoveryCode ? "Hide" : "Show"}
+                </button>
+              </div>
             </div>
-            <div className="form-group" style={{ marginBottom: 10 }}>
-              <label>Session Idle Timeout (Minutes)</label>
-              <input type="number" min={5} value={sysForm.session_timeout_minutes} onChange={(e) => setSysForm({ ...sysForm, session_timeout_minutes: Number(e.target.value) })} />
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => {
+                  if (recoveryCode && typeof navigator !== "undefined" && navigator.clipboard) {
+                    void navigator.clipboard.writeText(recoveryCode);
+                    setMsg({ type: "success", text: "Recovery code copied to clipboard." });
+                  }
+                }}
+              >
+                Copy Code
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={async () => {
+                  if (!confirm("Generate a new Local Recovery Code? Your previous recovery code will stop working.")) return;
+                  try {
+                    const res = await apiFetch<{ code: string }>("/api/auth/recovery-code/rotate", { method: "POST" });
+                    setRecoveryCode(res.code);
+                    setShowRecoveryCode(true);
+                    setMsg({ type: "success", text: "New Local Recovery Code generated and saved." });
+                  } catch (err: any) {
+                    setMsg({ type: "danger", text: err?.message || "Failed to rotate recovery code." });
+                  }
+                }}
+              >
+                Regenerate Recovery Code
+              </button>
             </div>
-            <div className="form-group" style={{ marginBottom: 10 }}>
-              <label>Comp Off Expiry Period (Days, 0 = No Expiry)</label>
-              <input type="number" min={0} value={sysForm.comp_off_expiry_days} onChange={(e) => setSysForm({ ...sysForm, comp_off_expiry_days: Number(e.target.value) })} />
-            </div>
-            <div className="form-group" style={{ marginBottom: 10 }}>
-              <label>Custom Backup Folder (Optional)</label>
-              <input value={sysForm.custom_backup_dir} onChange={(e) => setSysForm({ ...sysForm, custom_backup_dir: e.target.value })} placeholder="Default: %LOCALAPPDATA%\ToriiHRMS\backups" />
-            </div>
-            <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, marginBottom: 12 }}>
-              <input type="checkbox" checked={sysForm.auto_backup_enabled} onChange={(e) => setSysForm({ ...sysForm, auto_backup_enabled: e.target.checked })} />
-              Enable Automatic Daily Backup
-            </label>
-            <button type="submit" className="btn btn-primary btn-sm">Save System Settings</button>
-          </form>
+          </div>
         </div>
       )}
 

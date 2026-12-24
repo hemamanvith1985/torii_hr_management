@@ -1,4 +1,6 @@
+import crypto from "node:crypto";
 import { Router } from "express";
+import { getOrCreateRecoveryCode, rotateRecoveryCode, verifyRecoveryCode } from "../config/env.js";
 import { ensureDefaultLeavePolicies } from "../db/schema.js";
 import { getDb } from "../db/connection.js";
 import { logAudit } from "../utils/audit.js";
@@ -6,6 +8,7 @@ import {
   clearSessionCookie,
   getOrCreateUserSummary,
   hashPasswordDjangoCompatible,
+  requireAdmin,
   requireAuth,
   setSessionCookie,
   verifyPasswordDjangoCompatible,
@@ -150,6 +153,88 @@ router.post("/change-password", requireAuth, (req, res) => {
   setSessionCookie(res, req.hrUser!.id);
   logAudit(req.hrUser, "PASSWORD_CHANGE", "User", req.hrUser!.id, "User changed own password");
   res.json({ ok: true, message: "Your password has been updated." });
+});
+
+function generateReadablePassword(): string {
+  const upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+  const lower = "abcdefghjkmnpqrstuvwxyz";
+  const digits = "23456789";
+  const symbols = "@#$%!";
+  const all = upper + lower + digits + symbols;
+  const pick = (pool: string) => pool[crypto.randomInt(0, pool.length)];
+  const chars = [pick(upper), pick(lower), pick(digits), pick(symbols)];
+  while (chars.length < 12) chars.push(pick(all));
+  for (let i = chars.length - 1; i > 0; i -= 1) {
+    const j = crypto.randomInt(0, i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+  return chars.join("");
+}
+
+router.post("/forgot-password", (req, res) => {
+  const db = getDb();
+  const identifier = String(req.body?.email ?? req.body?.username ?? req.body?.user_id ?? "").trim().toLowerCase();
+  const recoveryCode = String(req.body?.recovery_code || "").trim();
+  const generateFlag = Boolean(req.body?.generate_password);
+  const newPwRaw = String(req.body?.new_password || "");
+  const confirmPw = String(req.body?.confirm_password || "");
+
+  if (!identifier) {
+    res.status(400).json({ error: "Please enter your User ID or Email Address." });
+    return;
+  }
+  if (!recoveryCode || !verifyRecoveryCode(recoveryCode)) {
+    res.status(403).json({
+      error: "Invalid Local Recovery Code. Check %LOCALAPPDATA%\\ToriiHRMS\\RECOVERY_CODE.txt or double-click Show Recovery Code.bat.",
+    });
+    return;
+  }
+
+  const userRow =
+    (db.prepare("SELECT * FROM auth_user WHERE lower(email) = ? LIMIT 1").get(identifier) as Record<string, any> | undefined) ||
+    (db.prepare("SELECT * FROM auth_user WHERE lower(username) = ? LIMIT 1").get(identifier) as Record<string, any> | undefined);
+
+  if (!userRow || !userRow.is_active) {
+    res.status(404).json({ error: "No active account found for that User ID or Email Address." });
+    return;
+  }
+
+  let finalPassword = newPwRaw;
+  let generatedPassword: string | null = null;
+  if (generateFlag && !finalPassword) {
+    generatedPassword = generateReadablePassword();
+    finalPassword = generatedPassword;
+  } else {
+    if (finalPassword.length < 6) {
+      res.status(400).json({ error: "New password must be at least 6 characters long." });
+      return;
+    }
+    if (confirmPw && finalPassword !== confirmPw) {
+      res.status(400).json({ error: "New password and Confirm password do not match." });
+      return;
+    }
+  }
+
+  db.prepare("UPDATE auth_user SET password = ? WHERE id = ?").run(hashPasswordDjangoCompatible(finalPassword), userRow.id);
+  const summary = getOrCreateUserSummary(userRow.id);
+  logAudit(summary, "PASSWORD_RESET", "User", userRow.id, `Password regenerated/reset via Local Recovery Code for ${userRow.email || userRow.username}`);
+
+  res.json({
+    ok: true,
+    username: userRow.email || userRow.username,
+    generated_password: generatedPassword,
+    message: "Password updated successfully. You can now sign in with your new password.",
+  });
+});
+
+router.get("/recovery-code", requireAdmin, (_req, res) => {
+  res.json({ code: getOrCreateRecoveryCode(), file_name: "RECOVERY_CODE.txt" });
+});
+
+router.post("/recovery-code/rotate", requireAdmin, (req, res) => {
+  const code = rotateRecoveryCode();
+  logAudit(req.hrUser, "UPDATE", "SystemSetting", 1, "Rotated Local Password Recovery Code");
+  res.json({ ok: true, code });
 });
 
 export default router;

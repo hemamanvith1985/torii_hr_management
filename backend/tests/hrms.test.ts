@@ -497,6 +497,36 @@ test("Django pbkdf2_sha256 compatibility & end-to-end HRMS workflows", async () 
     assert.equal(calDec.json.summary.holidays, 2); // Dec 25 (Fri) + Dec 27 (Sun)
     // Working days = 31 - 4 Sundays - 1 non-Sunday Holiday = 26 (Sunday holiday NOT deducted twice!)
     assert.equal(calDec.json.summary.working_days, 26);
+
+    // Password Recovery & Regeneration Flow
+    const recRes = await reqWithCookie(baseUrl, "/api/auth/recovery-code", {}, cookie);
+    assert.equal(recRes.status, 200);
+    assert.match(recRes.json.code, /^TORII-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+
+    const badForgot = await reqWithCookie(baseUrl, "/api/auth/forgot-password", {
+      method: "POST",
+      body: JSON.stringify({ email: "admin@toriiminds.local", recovery_code: "TORII-0000-0000-0000", generate_password: true }),
+    });
+    assert.equal(badForgot.status, 403);
+
+    const okForgot = await reqWithCookie(baseUrl, "/api/auth/forgot-password", {
+      method: "POST",
+      body: JSON.stringify({ email: "admin@toriiminds.local", recovery_code: recRes.json.code, generate_password: true }),
+    });
+    assert.equal(okForgot.status, 200);
+    assert.ok(okForgot.json.generated_password && okForgot.json.generated_password.length >= 12);
+
+    const oldLogin = await reqWithCookie(baseUrl, "/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email: "admin@toriiminds.local", password: "AdminPass123!" }),
+    });
+    assert.equal(oldLogin.status, 401);
+
+    const newLogin = await reqWithCookie(baseUrl, "/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ username: "admin@toriiminds.local", password: okForgot.json.generated_password }),
+    });
+    assert.equal(newLogin.status, 200);
   } finally {
     server.close();
   }
