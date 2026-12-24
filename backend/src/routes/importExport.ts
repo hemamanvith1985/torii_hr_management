@@ -9,7 +9,13 @@ import {
   reanalyzeStagedSheet,
 } from "../services/excelImport.js";
 import { exportMonthlyStatementExcelBuffer } from "../services/monthlyStatement.js";
-import { exportGenericExcelBuffer, exportGenericPdfBuffer, generateReportDataset } from "../services/reports.js";
+import {
+  exportEmployeeInformationSheetPdfBuffer,
+  exportGenericExcelBuffer,
+  exportGenericPdfBuffer,
+  filterEmployees,
+  generateReportDataset,
+} from "../services/reports.js";
 import { logAudit } from "../utils/audit.js";
 import { requireAdmin, requireModuleAccess } from "../utils/auth.js";
 import { todayIso } from "../utils/format.js";
@@ -136,28 +142,30 @@ router.get("/module/:moduleKey/export", requireModuleAccess("dashboard"), async 
     return;
   }
   const fmt = String(req.query.fmt || "excel");
-  const ds = generateReportDataset(
-    meta.reportKey,
-    {
-      year: String(req.query.year || todayIso().slice(0, 4)),
-      month: String(req.query.month || ""),
-      department: String(req.query.department || ""),
-      employee_name: String(req.query.q || req.query.employee || ""),
-      employee_id: String(req.query.employee_id || ""),
-    },
-    req.hrUser!.is_admin
-  );
+  const filterParams = {
+    year: String(req.query.year || todayIso().slice(0, 4)),
+    month: String(req.query.month || ""),
+    department: String(req.query.department || ""),
+    employee_name: String(req.query.q || req.query.employee || ""),
+    employee_id: String(req.query.employee_id || ""),
+    employee_pk: String(req.query.employee_pk || req.query.id || ""),
+  };
+  const ds = generateReportDataset(meta.reportKey, filterParams, req.hrUser!.is_admin);
   logAudit(req.hrUser, "EXPORT", meta.title, moduleKey, `Exported ${meta.title} (${fmt.toUpperCase()})`);
+  const singleSuffix = filterParams.employee_pk ? `_${filterParams.employee_pk}` : "";
   if (fmt === "pdf") {
-    const buf = await exportGenericPdfBuffer(ds.title, ds.headers, ds.rows);
+    const buf =
+      meta.reportKey === "employee_master"
+        ? await exportEmployeeInformationSheetPdfBuffer(filterEmployees(filterParams), req.hrUser!.is_admin)
+        : await exportGenericPdfBuffer(ds.title, ds.headers, ds.rows);
     res.setHeader("Content-Type", "application/pdf");
-    res.setHeader("Content-Disposition", `attachment; filename="torii_${moduleKey}.pdf"`);
+    res.setHeader("Content-Disposition", `attachment; filename="torii_${moduleKey}${singleSuffix}.pdf"`);
     res.send(buf);
     return;
   }
   const buf = await exportGenericExcelBuffer(ds.title, ds.headers, ds.rows);
   res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-  res.setHeader("Content-Disposition", `attachment; filename="torii_${moduleKey}.xlsx"`);
+  res.setHeader("Content-Disposition", `attachment; filename="torii_${moduleKey}${singleSuffix}.xlsx"`);
   res.send(buf);
 });
 

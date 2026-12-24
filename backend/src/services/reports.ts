@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import ExcelJS from "exceljs";
 import PDFDocument from "pdfkit";
 import { getDb } from "../db/connection.js";
@@ -39,11 +41,12 @@ export interface ReportFilterParams {
   department?: string;
   employee_name?: string;
   employee_id?: string;
+  employee_pk?: number | string;
   from_date?: string;
   to_date?: string;
 }
 
-function filterEmployees(params: ReportFilterParams, statusFilter?: string) {
+export function filterEmployees(params: ReportFilterParams, statusFilter?: string) {
   const db = getDb();
   let sql = "SELECT * FROM hr_employee WHERE is_deleted = 0 AND is_archived = 0";
   const args: any[] = [];
@@ -51,9 +54,14 @@ function filterEmployees(params: ReportFilterParams, statusFilter?: string) {
     sql += " AND employee_status = ?";
     args.push(statusFilter);
   }
+  if (params.employee_pk && Number(params.employee_pk) > 0) {
+    sql += " AND id = ?";
+    args.push(Number(params.employee_pk));
+  }
   if (params.employee_name?.trim()) {
-    sql += " AND full_name LIKE ?";
-    args.push(`%${params.employee_name.trim()}%`);
+    sql += " AND (full_name LIKE ? OR employee_id LIKE ? OR faculty_id LIKE ?)";
+    const pat = `%${params.employee_name.trim()}%`;
+    args.push(pat, pat, pat);
   }
   if (params.employee_id?.trim()) {
     sql += " AND employee_id LIKE ?";
@@ -233,7 +241,8 @@ export function generateReportDataset(reportKey: string, params: ReportFilterPar
       const base = [
         String(i + 1), e.faculty_id || e.employee_id || "—", e.full_name, e.title || "", e.first_name || "", e.last_name || "",
         e.designation || "—", e.department || "—", fmtDateDisplay(e.date_of_birth), fmtDateDisplay(e.date_of_joining), e.father_name || "", e.gender || "",
-        e.religion || "", e.caste || "", e.category || "", e.pg_stream || "", e.pg_qualification || "", e.pg_university || "", e.pg_passing_year || "",
+        isAdmin ? (e.religion || "") : "Restricted", isAdmin ? (e.caste || "") : "Restricted", isAdmin ? (e.category || "") : "Restricted",
+        e.pg_stream || "", e.pg_qualification || "", e.pg_university || "", e.pg_passing_year || "",
         e.ug_stream || "", e.ug_qualification || "", e.ug_university || "", e.ug_passing_year || "", e.additional_qualifications || "",
         e.teaching_experience_years || "", e.industry_experience_years || "", e.research_experience_years || "", e.other_experience_years || "",
         e.mobile_number || "—", e.college_email || "—", e.personal_email || "—", e.torii_email || "—", e.address || "",
@@ -765,6 +774,237 @@ export async function exportGenericPdfBuffer(title: string, headers: string[], r
       });
       y += rowH;
     });
+    doc.end();
+  });
+}
+
+function resolveToriiLogoPath(): string | null {
+  const candidates = [
+    path.resolve(process.cwd(), "../frontend/public/img/torii_logo.png"),
+    path.resolve(process.cwd(), "frontend/public/img/torii_logo.png"),
+  ];
+  for (const p of candidates) {
+    if (fs.existsSync(p)) return p;
+  }
+  return null;
+}
+
+export async function exportEmployeeInformationSheetPdfBuffer(
+  employees: Array<Record<string, any>>,
+  isAdmin: boolean
+): Promise<Buffer> {
+  return new Promise((resolve) => {
+    const doc = new PDFDocument({ layout: "portrait", size: "A4", margin: 32 });
+    const chunks: Buffer[] = [];
+    doc.on("data", (c) => chunks.push(c));
+    doc.on("end", () => resolve(Buffer.concat(chunks)));
+
+    const logoPath = resolveToriiLogoPath();
+    const startX = 32;
+    const totalW = 595.28 - 64; // A4 portrait width minus margins
+    const pairLabelW = 104;
+    const pairValW = totalW / 2 - pairLabelW;
+    const maxY = 790;
+
+    if (employees.length === 0) {
+      doc.fillColor("#0F1E36").font("Helvetica-Bold").fontSize(13).text("TORII MINDS LLP — EMPLOYEE INFORMATION SHEET");
+      doc.moveDown(0.5);
+      doc.fillColor("#4B5563").font("Helvetica").fontSize(10).text("No matching employee records found.");
+      doc.end();
+      return;
+    }
+
+    const drawHeaderBanner = (emp: Record<string, any>, slNo: number, continued = false) => {
+      const y0 = 28;
+      doc.rect(startX, y0, totalW, 54).fill("#0F1E36");
+      if (logoPath) {
+        try {
+          doc.image(logoPath, startX + 12, y0 + 9, { fit: [108, 36] });
+        } catch {
+          // ignore logo render errors
+        }
+      }
+      doc.fillColor("#FFFFFF").font("Helvetica-Bold").fontSize(13).text("TORII MINDS LLP", startX + 130, y0 + 11, {
+        width: totalW - 144,
+        align: "right",
+      });
+      doc.fillColor("#E2E8F0").font("Helvetica-Bold").fontSize(10).text(
+        continued ? `EMPLOYEE INFORMATION SHEET (Continued)` : "EMPLOYEE INFORMATION SHEET",
+        startX + 130,
+        y0 + 30,
+        { width: totalW - 144, align: "right" }
+      );
+
+      // Metadata summary strip
+      const stripY = y0 + 54;
+      doc.rect(startX, stripY, totalW, 22).fill("#E9EFF6").stroke("#CBD5E1");
+      doc.fillColor("#1E293B").font("Helvetica-Bold").fontSize(8.5).text(
+        `Sl. No.: ${slNo}    |    Employee ID: ${emp.employee_id || "—"}    |    Faculty ID: ${emp.faculty_id || "—"}    |    Staff: ${emp.full_name || "—"}`,
+        startX + 10,
+        stripY + 7,
+        { width: totalW - 20, ellipsis: true }
+      );
+      return stripY + 30;
+    };
+
+    employees.forEach((emp, empIdx) => {
+      if (empIdx > 0) doc.addPage();
+      const slNo = empIdx + 1;
+      let y = drawHeaderBanner(emp, slNo, false);
+
+      const v = (val: unknown, fallback = "—") => {
+        const s = String(val ?? "").trim();
+        return s || fallback;
+      };
+
+      const sections: Array<{
+        title: string;
+        rows: Array<
+          | { full: true; label: string; value: string }
+          | { full?: false; pairs: [[string, string], [string, string]?] }
+        >;
+      }> = [
+        {
+          title: "1. PERSONAL DETAILS",
+          rows: [
+            { pairs: [["Sl. No.", String(slNo)], ["Faculty ID", v(emp.faculty_id)]] },
+            { pairs: [["Staff Full Name", v(emp.full_name)], ["Title", v(emp.title)]] },
+            { pairs: [["First Name", v(emp.first_name)], ["Surname", v(emp.last_name)]] },
+            { pairs: [["Date of Birth", fmtDateDisplay(emp.date_of_birth)], ["Gender", v(emp.gender)]] },
+            {
+              pairs: [
+                ["Father Name", v(emp.father_name)],
+                ["Religion", isAdmin ? v(emp.religion) : "Restricted"],
+              ],
+            },
+            {
+              pairs: [
+                ["Caste", isAdmin ? v(emp.caste) : "Restricted"],
+                ["Category", isAdmin ? v(emp.category) : "Restricted"],
+              ],
+            },
+          ],
+        },
+        {
+          title: "2. EMPLOYMENT DETAILS",
+          rows: [
+            { pairs: [["Unique Employee ID", v(emp.employee_id)], ["Designation", v(emp.designation)]] },
+            { pairs: [["Department Name", v(emp.department)], ["Date of Joining", fmtDateDisplay(emp.date_of_joining)]] },
+            { pairs: [["Employee Status", v(emp.employee_status)], ["Employment Type", v(emp.employment_type)]] },
+            { pairs: [["Working Location", v(emp.working_location)], ["Reporting Manager", v(emp.reporting_manager)]] },
+          ],
+        },
+        {
+          title: "3. EDUCATIONAL QUALIFICATIONS",
+          rows: [
+            { pairs: [["PG Stream", v(emp.pg_stream)], ["PG Course", v(emp.pg_qualification)]] },
+            { pairs: [["PG University", v(emp.pg_university)], ["PG Year of Passing", v(emp.pg_passing_year)]] },
+            { pairs: [["UG Stream", v(emp.ug_stream)], ["UG Course / Branch", v(emp.ug_qualification)]] },
+            { pairs: [["UG University", v(emp.ug_university)], ["UG Year of Passing", v(emp.ug_passing_year)]] },
+            { full: true, label: "Others", value: v(emp.additional_qualifications) },
+          ],
+        },
+        {
+          title: "4. EXPERIENCE DETAILS",
+          rows: [
+            {
+              pairs: [
+                ["Teaching Exp (Lecturer/Asst. Prof Yrs)", v(emp.teaching_experience_years)],
+                ["Industry Experience (Years)", v(emp.industry_experience_years)],
+              ],
+            },
+            {
+              pairs: [
+                ["Research Experience (Years)", v(emp.research_experience_years)],
+                ["Any Other Experience (Years)", v(emp.other_experience_years)],
+              ],
+            },
+          ],
+        },
+        {
+          title: "5. CONTACT DETAILS",
+          rows: [
+            { pairs: [["Mobile Number", v(emp.mobile_number)], ["E-Mail (NCET Mail ID)", v(emp.college_email)]] },
+            { pairs: [["E-Mail (Gmail ID)", v(emp.personal_email)], ["E-Mail (Torii Mail ID)", v(emp.torii_email)]] },
+            { full: true, label: "LinkedIn Profile Link", value: v(emp.linkedin_url) },
+            { full: true, label: "Address", value: v(emp.address) },
+          ],
+        },
+      ];
+
+      if (isAdmin) {
+        sections.push({
+          title: "6. CONFIDENTIAL AND BANK DETAILS (HR ADMIN ONLY)",
+          rows: [
+            { pairs: [["PAN Number", v(emp.pan_number)], ["Latest PF/NPS Number", v(emp.pf_nps_number)]] },
+            { pairs: [["Aadhaar Number", v(emp.aadhaar_number)], ["Pay Scale", v(emp.salary_notes)]] },
+            { pairs: [["Bank A/C Number", v(emp.bank_account_details)], ["Bank Name", v(emp.bank_name)]] },
+            { pairs: [["Bank Branch Name", v(emp.bank_branch)], ["IFSC Code", v(emp.ifsc_code)]] },
+          ],
+        });
+      }
+
+      const ensureRoom = (needH: number) => {
+        if (y + needH > maxY) {
+          doc.addPage();
+          y = drawHeaderBanner(emp, slNo, true);
+        }
+      };
+
+      sections.forEach((sec) => {
+        ensureRoom(44);
+        doc.rect(startX, y, totalW, 19).fill("#E2E8F0").stroke("#CBD5E1");
+        doc.fillColor("#0F1E36").font("Helvetica-Bold").fontSize(8.5).text(sec.title, startX + 8, y + 5.5, { width: totalW - 16 });
+        y += 19;
+
+        sec.rows.forEach((r) => {
+          const isFull = "full" in r && r.full;
+          const rowH = isFull ? 28 : 22;
+          ensureRoom(rowH);
+
+          if (isFull) {
+            doc.rect(startX, y, pairLabelW, rowH).fill("#F8FAFC").stroke("#CBD5E1");
+            doc.rect(startX + pairLabelW, y, totalW - pairLabelW, rowH).stroke("#CBD5E1");
+            doc.fillColor("#475569").font("Helvetica-Bold").fontSize(7.5).text(r.label, startX + 6, y + 7, { width: pairLabelW - 12 });
+            doc.fillColor("#0F172A").font("Helvetica").fontSize(8).text(r.value, startX + pairLabelW + 6, y + 6, {
+              width: totalW - pairLabelW - 12,
+              height: rowH - 8,
+              ellipsis: true,
+            });
+          } else {
+            const halfW = totalW / 2;
+            const left = r.pairs[0];
+            const right = r.pairs[1];
+            [
+              { pair: left, x0: startX },
+              ...(right ? [{ pair: right, x0: startX + halfW }] : []),
+            ].forEach(({ pair, x0 }) => {
+              doc.rect(x0, y, pairLabelW, rowH).fill("#F8FAFC").stroke("#CBD5E1");
+              doc.rect(x0 + pairLabelW, y, pairValW, rowH).stroke("#CBD5E1");
+              doc.fillColor("#475569").font("Helvetica-Bold").fontSize(7.3).text(pair[0], x0 + 5, y + 6, {
+                width: pairLabelW - 10,
+                ellipsis: true,
+              });
+              doc.fillColor("#0F172A").font("Helvetica").fontSize(8).text(pair[1], x0 + pairLabelW + 6, y + 7, {
+                width: pairValW - 12,
+                ellipsis: true,
+              });
+            });
+          }
+          y += rowH;
+        });
+        y += 8;
+      });
+
+      // Footer timestamp
+      doc.fillColor("#64748B").font("Helvetica").fontSize(7.5).text(
+        `Generated on: ${fmtDateDisplay(todayIso())}  |  Torii Minds LLP — Confidential HR Record`,
+        startX,
+        805,
+        { width: totalW, align: "right" }
+      );
+    });
+
     doc.end();
   });
 }

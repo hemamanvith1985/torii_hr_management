@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Download, Eye, FileSpreadsheet, FileText, Pencil, Plus, Search, Shield, Trash2, Upload } from "lucide-react";
+import { Download, Eye, FileSpreadsheet, FileText, Pencil, Plus, Printer, Search, Shield, Trash2, Upload } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import { EmployeeExcelImportModal } from "@/components/EmployeeExcelImportModal";
@@ -10,14 +10,6 @@ import { ConfirmActionModal } from "@/components/Modal";
 import { EmployeesTabs } from "@/components/SectionTabs";
 import { apiFetch } from "@/lib/api";
 import { fmtDate } from "@/lib/format";
-
-type MasterSection =
-  | "personal"
-  | "employment"
-  | "education"
-  | "experience"
-  | "contact"
-  | "confidential";
 
 interface FieldDef {
   key: string;
@@ -28,10 +20,15 @@ interface FieldDef {
   fullWidth?: boolean;
 }
 
-const SECTION_DEFS: Array<{ key: MasterSection; label: string; adminOnly?: boolean; fields: FieldDef[] }> = [
+interface SectionDef {
+  title: string;
+  adminOnly?: boolean;
+  fields: FieldDef[];
+}
+
+const SHEET_SECTIONS: SectionDef[] = [
   {
-    key: "personal",
-    label: "Personal Details",
+    title: "Personal Details",
     fields: [
       { key: "sl_no", label: "Sl. No.", type: "readonly" },
       { key: "faculty_id", label: "Faculty ID" },
@@ -48,8 +45,7 @@ const SECTION_DEFS: Array<{ key: MasterSection; label: string; adminOnly?: boole
     ],
   },
   {
-    key: "employment",
-    label: "Employment Details",
+    title: "Employment Details",
     fields: [
       { key: "employee_id", label: "Unique Employee ID" },
       { key: "designation", label: "Designation" },
@@ -62,8 +58,7 @@ const SECTION_DEFS: Array<{ key: MasterSection; label: string; adminOnly?: boole
     ],
   },
   {
-    key: "education",
-    label: "Educational Qualifications",
+    title: "Educational Qualifications",
     fields: [
       { key: "pg_stream", label: "PG Stream" },
       { key: "pg_qualification", label: "PG Course" },
@@ -77,32 +72,27 @@ const SECTION_DEFS: Array<{ key: MasterSection; label: string; adminOnly?: boole
     ],
   },
   {
-    key: "experience",
-    label: "Experience Details",
+    title: "Experience Details",
     fields: [
       { key: "teaching_experience_years", label: "Teaching Experience as Lecturer/Assistant Professor (Years)" },
       { key: "industry_experience_years", label: "Industry Experience (Years)" },
       { key: "research_experience_years", label: "Research Experience (Years)" },
       { key: "other_experience_years", label: "Any Other Experience (Years)" },
-      { key: "previous_experience", label: "Previous Experience" },
-      { key: "total_experience", label: "Total Experience" },
     ],
   },
   {
-    key: "contact",
-    label: "Contact Details",
+    title: "Contact Details",
     fields: [
       { key: "mobile_number", label: "Mobile Number" },
       { key: "college_email", label: "E-Mail (NCET Mail ID)", type: "email" },
       { key: "personal_email", label: "E-Mail (Gmail ID)", type: "email" },
       { key: "torii_email", label: "E-Mail (Torii Mail ID)", type: "email" },
-      { key: "linkedin_url", label: "LinkedIn Profile Link" },
+      { key: "linkedin_url", label: "LinkedIn Profile Link", fullWidth: true },
       { key: "address", label: "Address", type: "textarea", fullWidth: true },
     ],
   },
   {
-    key: "confidential",
-    label: "Confidential and Bank Details",
+    title: "Confidential and Bank Details",
     adminOnly: true,
     fields: [
       { key: "pan_number", label: "PAN Number", sensitive: true },
@@ -117,18 +107,42 @@ const SECTION_DEFS: Array<{ key: MasterSection; label: string; adminOnly?: boole
   },
 ];
 
-function maskValue(val: string): string {
+type RowChunk =
+  | { full: true; field: FieldDef }
+  | { full?: false; left: FieldDef; right?: FieldDef };
+
+function groupFieldsIntoRows(fields: FieldDef[]): RowChunk[] {
+  const rows: RowChunk[] = [];
+  let buffer: FieldDef | null = null;
+  for (const f of fields) {
+    if (f.fullWidth) {
+      if (buffer) {
+        rows.push({ left: buffer });
+        buffer = null;
+      }
+      rows.push({ full: true, field: f });
+    } else if (!buffer) {
+      buffer = f;
+    } else {
+      rows.push({ left: buffer, right: f });
+      buffer = null;
+    }
+  }
+  if (buffer) rows.push({ left: buffer });
+  return rows;
+}
+
+function maskVal(val: string): string {
   if (!val) return "—";
   if (val.length <= 4) return "*".repeat(val.length);
   return `${"*".repeat(val.length - 4)}${val.slice(-4)}`;
 }
 
-export default function EmployeeMasterDetailsPage() {
+export default function EmployeeInformationSheetPage() {
   const { user, refreshAuth } = useAuth();
   const [employees, setEmployees] = useState<any[]>([]);
   const [q, setQ] = useState("");
   const [selectedId, setSelectedId] = useState<number>(0);
-  const [activeSection, setActiveSection] = useState<MasterSection>("personal");
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [revealSensitive, setRevealSensitive] = useState(false);
@@ -136,7 +150,6 @@ export default function EmployeeMasterDetailsPage() {
   const [uploadOpen, setUploadOpen] = useState(false);
   const [confirmDel, setConfirmDel] = useState<{ open: boolean; id: number; name: string }>({ open: false, id: 0, name: "" });
   const [msg, setMsg] = useState<{ type: "success" | "danger" | "warning"; text: string } | null>(null);
-  const profileRef = useRef<HTMLDivElement | null>(null);
 
   const load = useCallback(async () => {
     const params = new URLSearchParams();
@@ -165,7 +178,7 @@ export default function EmployeeMasterDetailsPage() {
       return;
     }
     const next: Record<string, string> = {};
-    SECTION_DEFS.forEach((sec) => {
+    SHEET_SECTIONS.forEach((sec) => {
       sec.fields.forEach((f) => {
         if (f.key === "sl_no") return;
         const dbKey = f.key === "staff_full_name" ? "full_name" : f.key;
@@ -181,13 +194,13 @@ export default function EmployeeMasterDetailsPage() {
     }
   }, [selectedEmp, editing, populateDraft]);
 
-  const selectEmployee = (emp: any, startEditing = false) => {
-    setSelectedId(emp.id);
-    populateDraft(emp);
-    setEditing(startEditing && Boolean(user?.is_admin));
+  const handleSelectEmployee = (empId: number) => {
+    setSelectedId(empId);
+    const found = employees.find((e) => e.id === empId);
+    if (found) populateDraft(found);
+    setEditing(false);
     setRevealSensitive(false);
     setMsg(null);
-    setTimeout(() => profileRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 50);
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -206,10 +219,10 @@ export default function EmployeeMasterDetailsPage() {
         body: JSON.stringify(payload),
       });
       setEditing(false);
-      setMsg({ type: "success", text: `Updated master details for ${payload.full_name || selectedEmp.full_name}.` });
+      setMsg({ type: "success", text: `Saved Employee Information Sheet for ${payload.full_name || selectedEmp.full_name}.` });
       await load();
     } catch (err: any) {
-      setMsg({ type: "danger", text: err?.message || "Failed to save master details." });
+      setMsg({ type: "danger", text: err?.message || "Failed to save changes." });
     } finally {
       setSaving(false);
     }
@@ -221,7 +234,7 @@ export default function EmployeeMasterDetailsPage() {
     try {
       await apiFetch(`/api/employees/${id}`, { method: "DELETE" });
       setEditing(false);
-      setMsg({ type: "success", text: `'${name}' moved to Recycle Bin. Historical attendance and leave records preserved.` });
+      setMsg({ type: "success", text: `'${name}' moved to Recycle Bin. Historical records preserved.` });
       await refreshAuth();
       await load();
     } catch (err: any) {
@@ -229,26 +242,61 @@ export default function EmployeeMasterDetailsPage() {
     }
   };
 
-  const visibleSections = SECTION_DEFS.filter((s) => !s.adminOnly || user?.is_admin);
-  const currentSection = visibleSections.find((s) => s.key === activeSection) || visibleSections[0];
-  const exportQuery = q ? `q=${encodeURIComponent(q)}&` : "";
+  const visibleSections = SHEET_SECTIONS.filter((sec) => !sec.adminOnly || user?.is_admin).map((sec) => ({
+    ...sec,
+    fields: sec.fields.filter((f) => !(f.sensitive && !user?.is_admin)),
+  }));
 
-  const displayFieldValue = (f: FieldDef, emp: any, slNo: number): string => {
+  const exportAllQuery = q ? `q=${encodeURIComponent(q)}&` : "";
+
+  const formatCellValue = (f: FieldDef, emp: any, slNo: number, sectionAdminOnly?: boolean) => {
     if (f.key === "sl_no") return String(slNo);
     const dbKey = f.key === "staff_full_name" ? "full_name" : f.key;
     const raw = String(emp[dbKey] ?? "").trim();
     if (!raw) return "—";
     if (f.type === "date") return fmtDate(raw);
-    if (f.sensitive && !user?.is_admin) return "Restricted (HR Admin Only)";
-    if (f.sensitive && !revealSensitive && activeSection === "confidential") return maskValue(raw);
+    if (sectionAdminOnly && f.sensitive && !revealSensitive) return maskVal(raw);
     return raw;
   };
 
-  return (
-    <AppShell pageTitle="Employees — Master Details">
-      <EmployeesTabs active="master" />
-      {msg && <div className={`alert alert-${msg.type}`}>{msg.text}</div>}
+  const renderEditControl = (f: FieldDef) => {
+    if (f.type === "readonly") {
+      return <input value={String(selectedIndex + 1)} readOnly />;
+    }
+    if (f.type === "select") {
+      return (
+        <select value={draft[f.key] ?? ""} onChange={(e) => setDraft((p) => ({ ...p, [f.key]: e.target.value }))}>
+          {(f.options || []).map((opt) => (
+            <option key={opt} value={opt}>{opt || "Select"}</option>
+          ))}
+        </select>
+      );
+    }
+    if (f.type === "textarea") {
+      return (
+        <textarea
+          rows={2}
+          value={draft[f.key] ?? ""}
+          onChange={(e) => setDraft((p) => ({ ...p, [f.key]: e.target.value }))}
+        />
+      );
+    }
+    return (
+      <input
+        type={f.type || "text"}
+        value={draft[f.key] ?? ""}
+        onChange={(e) => setDraft((p) => ({ ...p, [f.key]: e.target.value }))}
+        required={f.key === "employee_id" || f.key === "staff_full_name"}
+      />
+    );
+  };
 
+  return (
+    <AppShell pageTitle="Employee Information Sheet">
+      <EmployeesTabs active="master" />
+      {msg && <div className={`alert alert-${msg.type} no-print`}>{msg.text}</div>}
+
+      {/* Top Search, Employee Selector & Complete Master Tools */}
       <div className="dir-toolbar no-print">
         <div className="dir-search-wrap">
           <Search size={15} className="dir-search-icon" aria-hidden="true" />
@@ -263,22 +311,46 @@ export default function EmployeeMasterDetailsPage() {
         </div>
 
         <div className="dir-actions" style={{ flexWrap: "wrap" }}>
+          <select
+            aria-label="Select Employee"
+            value={selectedId || ""}
+            onChange={(e) => handleSelectEmployee(Number(e.target.value))}
+            style={{ minWidth: 230, padding: "6px 10px" }}
+          >
+            {employees.length === 0 && <option value="">No matching employees</option>}
+            {employees.map((e, i) => (
+              <option key={e.id} value={e.id}>
+                {i + 1}. {e.faculty_id || e.employee_id} — {e.full_name}
+              </option>
+            ))}
+          </select>
+
           {user?.is_admin && (
             <>
               <button type="button" className="btn btn-outline btn-sm" onClick={() => setUploadOpen(true)}>
                 <Upload size={13} /> Upload Excel
               </button>
               <a href="/api/import-export/module/employees/template" className="btn btn-outline btn-sm">
-                <FileSpreadsheet size={13} /> Download Excel Template
+                <FileSpreadsheet size={13} /> Excel Template
               </a>
             </>
           )}
-          <a href={`/api/import-export/module/employees/export?${exportQuery}fmt=excel`} className="btn btn-navy btn-sm">
-            <Download size={13} /> Download Excel
+
+          <a
+            href={`/api/import-export/module/employees/export?${exportAllQuery}fmt=excel`}
+            className="btn btn-outline btn-sm"
+            title="Download Complete Employee Master Excel (All 42 Columns)"
+          >
+            <Download size={13} /> Complete Master Excel
           </a>
-          <a href={`/api/import-export/module/employees/export?${exportQuery}fmt=pdf`} className="btn btn-outline btn-sm">
-            <FileText size={13} /> Download PDF
+          <a
+            href={`/api/import-export/module/employees/export?${exportAllQuery}fmt=pdf`}
+            className="btn btn-outline btn-sm"
+            title="Download Complete Employee Master PDF Sheets"
+          >
+            <FileText size={13} /> Complete Master PDF
           </a>
+
           {user?.is_admin && (
             <Link href="/employees/add" className="btn btn-primary btn-sm">
               <Plus size={14} /> Add Employee
@@ -287,143 +359,51 @@ export default function EmployeeMasterDetailsPage() {
         </div>
       </div>
 
-      <div className="card">
-        <div className="card-header">
-          <h2 className="card-title">Select Employee ({employees.length})</h2>
-          {employees.length > 0 && (
-            <select
-              aria-label="Quick Select Employee"
-              value={selectedId || ""}
-              onChange={(e) => {
-                const found = employees.find((emp) => emp.id === Number(e.target.value));
-                if (found) selectEmployee(found, false);
-              }}
-              style={{ maxWidth: 280, padding: "5px 10px" }}
-            >
-              {employees.map((e, i) => (
-                <option key={e.id} value={e.id}>
-                  {i + 1}. {e.faculty_id || e.employee_id} — {e.full_name}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
-
-        <div className="table-responsive" style={{ maxHeight: 280, overflowY: "auto" }}>
-          <table>
-            <thead>
-              <tr>
-                <th style={{ width: 64 }}>Sl. No.</th>
-                <th>Faculty ID</th>
-                <th>Employee ID</th>
-                <th>Staff Full Name</th>
-                <th>Designation</th>
-                <th>Department Name</th>
-                <th>Status</th>
-                <th style={{ width: 170, textAlign: "center" }}>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {employees.map((e, idx) => {
-                const isSelected = e.id === selectedId;
-                return (
-                  <tr
-                    key={e.id}
-                    onClick={() => selectEmployee(e, false)}
-                    style={{ cursor: "pointer", background: isSelected ? "rgba(55, 81, 126, 0.08)" : undefined }}
-                  >
-                    <td><strong>{idx + 1}</strong></td>
-                    <td>{e.faculty_id || "—"}</td>
-                    <td><strong>{e.employee_id}</strong></td>
-                    <td><strong>{e.full_name}</strong></td>
-                    <td>{e.designation || "—"}</td>
-                    <td>{e.department || "—"}</td>
-                    <td>
-                      <span className={`badge ${e.employee_status === "Active" ? "badge-green" : e.employee_status === "Resigned" ? "badge-red" : "badge-amber"}`}>
-                        {e.employee_status}
-                      </span>
-                    </td>
-                    <td style={{ textAlign: "center", whiteSpace: "nowrap" }} onClick={(ev) => ev.stopPropagation()}>
-                      <div className="action-group" style={{ justifyContent: "center" }}>
-                        <Link
-                          href={`/employees/${e.id}`}
-                          className="btn btn-outline btn-icon"
-                          title="View Complete Details"
-                          aria-label={`View Complete Details for ${e.full_name}`}
-                        >
-                          <Eye size={14} />
-                        </Link>
-                        {user?.is_admin && (
-                          <>
-                            <button
-                              type="button"
-                              className="btn btn-outline btn-icon"
-                              title="Edit Employee Master Details"
-                              aria-label={`Edit ${e.full_name}`}
-                              onClick={() => selectEmployee(e, true)}
-                            >
-                              <Pencil size={14} />
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-danger btn-icon"
-                              title="Delete Employee"
-                              aria-label={`Delete ${e.full_name}`}
-                              onClick={() => setConfirmDel({ open: true, id: e.id, name: `${e.employee_id} - ${e.full_name}` })}
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-              {employees.length === 0 && (
-                <tr>
-                  <td colSpan={8}>No employees match your search.</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {selectedEmp && (
-        <div className="card" ref={profileRef}>
-          <div className="card-header" style={{ flexWrap: "wrap", gap: 10 }}>
-            <div>
-              <h2 className="card-title" style={{ marginBottom: 2 }}>
-                Sl. No. {selectedIndex + 1} — {selectedEmp.full_name}
-              </h2>
-              <div style={{ fontSize: 12.5, opacity: 0.8 }}>
-                Employee ID: <strong>{selectedEmp.employee_id}</strong> &bull; Faculty ID:{" "}
-                <strong>{selectedEmp.faculty_id || "—"}</strong> &bull; {selectedEmp.designation || "—"} ({selectedEmp.department || "—"})
+      {!selectedEmp ? (
+        <div className="card">No employee records match your search.</div>
+      ) : (
+        <form onSubmit={handleSave} className="card info-sheet-card">
+          {/* Official Header Banner */}
+          <div className="info-sheet-letterhead">
+            <div className="info-sheet-brand">
+              <img src="/img/torii_logo.png" alt="TORII Logo" className="info-sheet-logo" />
+              <div>
+                <div className="info-sheet-company">TORII MINDS LLP</div>
+                <div className="info-sheet-title">EMPLOYEE INFORMATION SHEET</div>
               </div>
             </div>
 
             <div className="action-group no-print" style={{ flexWrap: "wrap" }}>
-              <Link href={`/employees/${selectedEmp.id}`} className="btn btn-outline btn-sm">
-                <Eye size={13} /> View Complete Details
-              </Link>
               {user?.is_admin && !editing && (
                 <button type="button" className="btn btn-primary btn-sm" onClick={() => setEditing(true)}>
-                  <Pencil size={13} /> Edit
+                  <Pencil size={13} /> Edit Details
                 </button>
               )}
               {user?.is_admin && editing && (
-                <button
-                  type="button"
-                  className="btn btn-outline btn-sm"
-                  onClick={() => {
-                    setEditing(false);
-                    populateDraft(selectedEmp);
-                  }}
-                >
-                  Cancel Edit
-                </button>
+                <>
+                  <button type="submit" className="btn btn-primary btn-sm" disabled={saving}>
+                    {saving ? "Saving..." : "Save Changes"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    style={{ color: "#FFFFFF", borderColor: "rgba(255,255,255,0.45)" }}
+                    onClick={() => {
+                      setEditing(false);
+                      populateDraft(selectedEmp);
+                    }}
+                  >
+                    Cancel
+                  </button>
+                </>
               )}
+              <Link
+                href={`/employees/${selectedEmp.id}`}
+                className="btn btn-outline btn-sm"
+                style={{ color: "#FFFFFF", borderColor: "rgba(255,255,255,0.45)" }}
+              >
+                <Eye size={13} /> Full Profile
+              </Link>
               {user?.is_admin && (
                 <button
                   type="button"
@@ -436,126 +416,128 @@ export default function EmployeeMasterDetailsPage() {
             </div>
           </div>
 
-          <div className="profile-tabs" role="tablist" aria-label="Employee Master Sections">
-            {visibleSections.map((sec, idx) => (
-              <button
-                key={sec.key}
-                type="button"
-                role="tab"
-                className={`profile-tab-btn${activeSection === sec.key ? " active" : ""}`}
-                onClick={() => setActiveSection(sec.key)}
-              >
-                {idx + 1}. {sec.label}
-              </button>
-            ))}
+          {/* Employee Summary Strip */}
+          <div className="info-sheet-meta">
+            <div>
+              <strong>Sl. No.:</strong> {selectedIndex + 1} &nbsp;|&nbsp;
+              <strong>Employee ID:</strong> {selectedEmp.employee_id} &nbsp;|&nbsp;
+              <strong>Faculty ID:</strong> {selectedEmp.faculty_id || "—"} &nbsp;|&nbsp;
+              <strong>Staff Name:</strong> {selectedEmp.full_name}
+            </div>
+            <div>
+              <span className={`badge ${selectedEmp.employee_status === "Active" ? "badge-green" : selectedEmp.employee_status === "Resigned" ? "badge-red" : "badge-amber"}`}>
+                {selectedEmp.employee_status}
+              </span>
+            </div>
           </div>
 
-          {activeSection === "confidential" && user?.is_admin && !editing && (
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-              <span style={{ fontSize: 12.5, opacity: 0.85, display: "inline-flex", alignItems: "center", gap: 6 }}>
-                <Shield size={14} /> Restricted to authorized HR administrators
-              </span>
-              <button type="button" className="btn btn-outline btn-sm" onClick={() => setRevealSensitive((v) => !v)}>
-                {revealSensitive ? "Mask Sensitive Values" : "Show Unmasked Values"}
+          {/* All Six Sections in Official Label-Value Tables */}
+          <div className="info-sheet-body">
+            {visibleSections.map((sec) => {
+              const rows = groupFieldsIntoRows(sec.fields);
+              return (
+                <section key={sec.title} className="info-sheet-section">
+                  <div className="info-sheet-section-head">
+                    <span>{sec.title}</span>
+                    {sec.adminOnly && !editing && (
+                      <div className="no-print" style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
+                        <span style={{ fontSize: 11.5, fontWeight: 500, textTransform: "none", display: "inline-flex", alignItems: "center", gap: 4 }}>
+                          <Shield size={13} /> Restricted to HR Administrators
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          style={{ padding: "2px 8px", fontSize: 11.5, textTransform: "none" }}
+                          onClick={() => setRevealSensitive((v) => !v)}
+                        >
+                          {revealSensitive ? "Hide Values" : "Show Values"}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  <table className="info-sheet-table">
+                    <tbody>
+                      {rows.map((r, rIdx) =>
+                        "full" in r && r.full ? (
+                          <tr key={`${sec.title}-full-${rIdx}`}>
+                            <th className="sheet-lbl">{r.field.label}</th>
+                            <td className="sheet-val" colSpan={3}>
+                              {editing && user?.is_admin
+                                ? renderEditControl(r.field)
+                                : r.field.key === "linkedin_url" && selectedEmp.linkedin_url
+                                ? (
+                                  <a
+                                    href={String(selectedEmp.linkedin_url).startsWith("http") ? selectedEmp.linkedin_url : `https://${selectedEmp.linkedin_url}`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                  >
+                                    {selectedEmp.linkedin_url}
+                                  </a>
+                                )
+                                : formatCellValue(r.field, selectedEmp, selectedIndex + 1, sec.adminOnly)}
+                            </td>
+                          </tr>
+                        ) : (
+                          <tr key={`${sec.title}-pair-${rIdx}`}>
+                            <th className="sheet-lbl">{r.left.label}</th>
+                            <td className="sheet-val">
+                              {editing && user?.is_admin
+                                ? renderEditControl(r.left)
+                                : formatCellValue(r.left, selectedEmp, selectedIndex + 1, sec.adminOnly)}
+                            </td>
+                            {r.right ? (
+                              <>
+                                <th className="sheet-lbl">{r.right.label}</th>
+                                <td className="sheet-val">
+                                  {editing && user?.is_admin
+                                    ? renderEditControl(r.right)
+                                    : formatCellValue(r.right, selectedEmp, selectedIndex + 1, sec.adminOnly)}
+                                </td>
+                              </>
+                            ) : (
+                              <>
+                                <th className="sheet-lbl"></th>
+                                <td className="sheet-val"></td>
+                              </>
+                            )}
+                          </tr>
+                        )
+                      )}
+                    </tbody>
+                  </table>
+                </section>
+              );
+            })}
+          </div>
+
+          {/* Bottom Export & Print Action Bar */}
+          <div className="info-sheet-footer no-print">
+            <div style={{ fontSize: 12.5, color: "var(--muted-text)" }}>
+              Individual Sheet: <strong>{selectedEmp.full_name}</strong> ({selectedEmp.faculty_id || selectedEmp.employee_id})
+            </div>
+
+            <div className="action-group" style={{ flexWrap: "wrap" }}>
+              <a
+                href={`/api/import-export/module/employees/export?employee_pk=${selectedEmp.id}&fmt=excel`}
+                className="btn btn-navy btn-sm"
+                title="Download Individual Employee Excel (All 42 Columns)"
+              >
+                <Download size={14} /> Download Excel
+              </a>
+              <a
+                href={`/api/import-export/module/employees/export?employee_pk=${selectedEmp.id}&fmt=pdf`}
+                className="btn btn-primary btn-sm"
+                title="Download Individual Employee A4 PDF"
+              >
+                <FileText size={14} /> Download PDF
+              </a>
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => window.print()}>
+                <Printer size={14} /> Print
               </button>
             </div>
-          )}
-
-          {editing && user?.is_admin ? (
-            <form onSubmit={handleSave}>
-              <div className="form-grid">
-                {currentSection.fields.map((f) => {
-                  const style = f.fullWidth ? { gridColumn: "1 / -1" } : undefined;
-                  if (f.type === "readonly") {
-                    return (
-                      <div key={f.key} className="form-group" style={style}>
-                        <label>{f.label}</label>
-                        <input value={String(selectedIndex + 1)} readOnly />
-                      </div>
-                    );
-                  }
-                  if (f.type === "select") {
-                    return (
-                      <div key={f.key} className="form-group" style={style}>
-                        <label>{f.label}</label>
-                        <select
-                          value={draft[f.key] ?? ""}
-                          onChange={(e) => setDraft((prev) => ({ ...prev, [f.key]: e.target.value }))}
-                        >
-                          {(f.options || []).map((opt) => (
-                            <option key={opt} value={opt}>{opt || "Select"}</option>
-                          ))}
-                        </select>
-                      </div>
-                    );
-                  }
-                  if (f.type === "textarea") {
-                    return (
-                      <div key={f.key} className="form-group" style={style}>
-                        <label>{f.label}</label>
-                        <textarea
-                          rows={2}
-                          value={draft[f.key] ?? ""}
-                          onChange={(e) => setDraft((prev) => ({ ...prev, [f.key]: e.target.value }))}
-                        />
-                      </div>
-                    );
-                  }
-                  return (
-                    <div key={f.key} className="form-group" style={style}>
-                      <label>{f.label}</label>
-                      <input
-                        type={f.type || "text"}
-                        value={draft[f.key] ?? ""}
-                        onChange={(e) => setDraft((prev) => ({ ...prev, [f.key]: e.target.value }))}
-                        required={f.key === "employee_id" || f.key === "staff_full_name"}
-                      />
-                    </div>
-                  );
-                })}
-              </div>
-              <div style={{ marginTop: 16, paddingTop: 12, borderTop: "1px solid var(--border)", display: "flex", justifyContent: "flex-end", gap: 8 }}>
-                <button
-                  type="button"
-                  className="btn btn-outline btn-sm"
-                  onClick={() => {
-                    setEditing(false);
-                    populateDraft(selectedEmp);
-                  }}
-                >
-                  Cancel
-                </button>
-                <button type="submit" className="btn btn-primary btn-sm" disabled={saving}>
-                  {saving ? "Saving..." : "Save Changes"}
-                </button>
-              </div>
-            </form>
-          ) : (
-            <div className="detail-grid">
-              {currentSection.fields.map((f) => {
-                const val = displayFieldValue(f, selectedEmp, selectedIndex + 1);
-                return (
-                  <div
-                    key={f.key}
-                    className="detail-item"
-                    style={f.fullWidth ? { gridColumn: "1 / -1" } : undefined}
-                  >
-                    <label>{f.label}</label>
-                    <span>
-                      {f.key === "linkedin_url" && val !== "—" ? (
-                        <a href={val.startsWith("http") ? val : `https://${val}`} target="_blank" rel="noreferrer">
-                          {val}
-                        </a>
-                      ) : (
-                        val
-                      )}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
+          </div>
+        </form>
       )}
 
       <ConfirmActionModal
@@ -571,7 +553,7 @@ export default function EmployeeMasterDetailsPage() {
         open={uploadOpen}
         onClose={() => setUploadOpen(false)}
         onImported={() => {
-          setMsg({ type: "success", text: "Employee Master Excel imported successfully." });
+          setMsg({ type: "success", text: "Employee Excel imported successfully." });
           void load();
         }}
       />

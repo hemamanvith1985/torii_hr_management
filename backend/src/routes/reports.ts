@@ -14,8 +14,10 @@ import {
 import { getModuleRecycleItems, softDeleteMonthlyStatement } from "../services/recycleBin.js";
 import {
   REPORT_CATALOG,
+  exportEmployeeInformationSheetPdfBuffer,
   exportGenericExcelBuffer,
   exportGenericPdfBuffer,
+  filterEmployees,
   generateReportDataset,
 } from "../services/reports.js";
 import { logAudit } from "../utils/audit.js";
@@ -53,7 +55,10 @@ router.get("/hub", requireModuleAccess("reports"), async (req, res) => {
       }
       if (fmt === "pdf") {
         logAudit(req.hrUser, "EXPORT", "Report", reportKey, `Downloaded PDF report: ${preview.title}`);
-        const buf = await exportGenericPdfBuffer(preview.title, preview.headers, preview.rows);
+        const buf =
+          reportKey === "employee_master"
+            ? await exportEmployeeInformationSheetPdfBuffer(filterEmployees(params), req.hrUser!.is_admin)
+            : await exportGenericPdfBuffer(preview.title, preview.headers, preview.rows);
         res.setHeader("Content-Type", "application/pdf");
         res.setHeader("Content-Disposition", `attachment; filename="torii_${reportKey}.pdf"`);
         res.send(buf);

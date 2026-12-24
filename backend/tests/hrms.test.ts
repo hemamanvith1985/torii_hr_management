@@ -528,8 +528,13 @@ test("Django pbkdf2_sha256 compatibility & end-to-end HRMS workflows", async () 
     });
     assert.equal(newLogin.status, 200);
 
-    // 42-column Employee Master Details report & template check
-    const { generateReportDataset, exportGenericExcelBuffer, exportGenericPdfBuffer } = await import("../src/services/reports.js");
+    // 42-column Employee Master Details report & A4 Employee Information Sheet PDF check
+    const {
+      exportEmployeeInformationSheetPdfBuffer,
+      exportGenericExcelBuffer,
+      filterEmployees,
+      generateReportDataset,
+    } = await import("../src/services/reports.js");
     const masterDs = generateReportDataset("employee_master", {}, true);
     assert.equal(masterDs.headers.length, 42);
     assert.equal(masterDs.headers[0], "Sl. No.");
@@ -539,9 +544,11 @@ test("Django pbkdf2_sha256 compatibility & end-to-end HRMS workflows", async () 
     assert.equal(masterDs.headers[41], "IFSC Code");
     assert.equal(masterDs.rows[0][0], "1");
     const masterXlsx = await exportGenericExcelBuffer(masterDs.title, masterDs.headers, masterDs.rows);
-    const masterPdf = await exportGenericPdfBuffer(masterDs.title, masterDs.headers, masterDs.rows);
+    const singleSheetPdf = await exportEmployeeInformationSheetPdfBuffer(filterEmployees({ employee_pk: emp1.json.id }), true);
+    const allSheetsPdf = await exportEmployeeInformationSheetPdfBuffer(filterEmployees({}), false);
     assert.ok(masterXlsx.length > 1000);
-    assert.ok(masterPdf.subarray(0, 4).toString("utf-8") === "%PDF");
+    assert.equal(singleSheetPdf.subarray(0, 4).toString("utf-8"), "%PDF");
+    assert.equal(allSheetsPdf.subarray(0, 4).toString("utf-8"), "%PDF");
   } finally {
     server.close();
   }
