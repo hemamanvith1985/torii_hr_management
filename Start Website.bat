@@ -12,7 +12,11 @@ if not exist "frontend\.next" (
   call npm run build
 )
 
-echo Starting Toriiminds HRM System on http://127.0.0.1:8000 ...
-start "" cmd /c "timeout /t 3 >nul && start http://127.0.0.1:8000"
-node scripts/start-monorepo.mjs
+if not exist "backend\dist\server.js" (
+  echo Building Backend application...
+  call npm --workspace=backend run build
+)
+
+echo Starting Toriiminds HRM System on http://127.0.0.1:8080 ...
+node scripts/start-monorepo.mjs --open
 pause

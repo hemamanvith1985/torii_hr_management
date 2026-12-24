@@ -1,7 +1,7 @@
 @echo off
-title Stop TORII HR Management System
-echo Stopping local TORII HR Management System Node processes...
-for /f "tokens=5" %%a in ('netstat -ano ^| findstr ":8000 :4000" ^| findstr "LISTENING"') do (
+title Stop Toriiminds HRM System
+echo Stopping local Toriiminds HRM System Node processes...
+for /f "tokens=5" %%a in ('netstat -ano ^| findstr ":8080 :8081 :4000 :4001" ^| findstr "LISTENING"') do (
   taskkill /PID %%a /F >nul 2>&1
 )
 echo Done. Local HRMS servers stopped cleanly.

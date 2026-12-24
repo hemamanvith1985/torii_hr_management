@@ -1,11 +1,11 @@
 # TORII HR MANAGEMENT SYSTEM — Beginner User Guide
 
-Welcome to the **TORII HR Management System** (local Windows application running strictly on `http://127.0.0.1:8000`).
+Welcome to the **Toriiminds HRM System** (local Windows application running strictly on `http://127.0.0.1:8080`).
 
 ---
 
 ## 1. Starting & Stopping the Website
-- **Start:** Double-click **`Start HRMS.bat`** (or the Desktop shortcut **Toriiminds HRM System**). Wait a few seconds and your browser opens automatically to `http://127.0.0.1:8000`.
+- **Start:** Double-click **`Start HRMS.bat`** (or the Desktop shortcut **Toriiminds HRM System**). Wait a few seconds and your browser opens automatically to `http://127.0.0.1:8080`.
 - **Stop:** Double-click **`Stop HRMS.bat`** before shutting down or updating software.
 
 ---

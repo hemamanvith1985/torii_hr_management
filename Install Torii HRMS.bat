@@ -30,5 +30,5 @@ if errorlevel 1 (
 )
 
 echo.
-echo Setup complete! Double-click "Start Website.bat" to open http://127.0.0.1:8000
+echo Setup complete! Double-click "Start Website.bat" to open http://127.0.0.1:8080
 pause

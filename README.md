@@ -32,7 +32,7 @@ HR Website/
 │       └── routes/             # Typed REST API routes (/api/*)
 │
 ├── scripts/start-monorepo.mjs  # Unified local & cloud launcher
-├── Start Website.bat           # Double-click to open http://127.0.0.1:8000
+├── Start Website.bat           # Double-click to open http://127.0.0.1:8080
 ├── Stop Website.bat            # Safely stops local servers
 ├── Install Torii HRMS.bat      # One-time dependency install & build
 └── Update Software.bat         # Pulls latest updates without touching local HR data
@@ -45,7 +45,7 @@ HR Website/
 ### 1. First-Time Setup (Windows)
 1. Ensure **Node.js 20+** is installed on your computer.
 2. Double-click **`Install Torii HRMS.bat`**.
-3. Double-click **`Start Website.bat`** — your browser opens **`http://127.0.0.1:8000`**.
+3. Double-click **`Start Website.bat`** — your browser opens **`http://127.0.0.1:8080`**.
 
 ### 2. Daily Start & Stop
 - **Start:** Double-click **`Start Website.bat`**.
