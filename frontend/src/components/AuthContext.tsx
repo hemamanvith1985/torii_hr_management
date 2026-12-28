@@ -69,6 +69,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       router.replace("/login");
       return;
     }
+    if (!needsSetup && user && pathname === "/login") {
+      router.replace("/");
+      return;
+    }
     if (!needsSetup && !user && !PUBLIC_PATHS.includes(pathname)) {
       router.replace("/login");
     }

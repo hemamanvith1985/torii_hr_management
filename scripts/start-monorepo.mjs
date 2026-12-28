@@ -1,5 +1,7 @@
 import { execFile, spawn } from "node:child_process";
+import fs from "node:fs";
 import net from "node:net";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -36,6 +38,23 @@ async function isToriiHealthy(port) {
     return Boolean(data?.ok && data?.service === "torii-hrms-backend");
   } catch {
     return false;
+  }
+}
+
+function writeRuntimeMetadata(frontendPort, backendPort, url) {
+  try {
+    const dataDir =
+      (process.env.TORII_HR_DATA_DIR || "").trim() ||
+      path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local"), "ToriiHRMS");
+    const logDir = path.join(dataDir, "logs");
+    fs.mkdirSync(logDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(logDir, "runtime.json"),
+      JSON.stringify({ frontendPort: Number(frontendPort), backendPort: Number(backendPort), url, startedAt: new Date().toISOString() }, null, 2),
+      "utf-8"
+    );
+  } catch {
+    // ignore runtime metadata write failure
   }
 }
 
@@ -102,6 +121,7 @@ async function main() {
     const url = `http://127.0.0.1:${frontendPort}`;
     for (let i = 0; i < 60; i += 1) {
       if (await isToriiHealthy(frontendPort)) {
+        writeRuntimeMetadata(frontendPort, backendPort, url);
         console.log(`Toriiminds HRM System ready at ${url}`);
         if (shouldOpenBrowser) openUrlInBrowser(url);
         break;
