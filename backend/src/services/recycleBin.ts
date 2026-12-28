@@ -762,7 +762,41 @@ export function restoreRecycleBinItem(itemId: number, actor?: AuthUserSummary | 
   return { ok: true, message: `Restored '${item.display_title}' successfully. Affected balances and reports have been updated.` };
 }
 
-export function permanentlyDeleteRecycleBinItem(itemId: number, actor?: AuthUserSummary | null): { ok: boolean; message: string } {
+function purgeEmployeeLinkedData(empId: number) {
+  const db = getDb();
+  const paths = getPaths();
+  const docs = db.prepare("SELECT stored_filename FROM hr_employeedocument WHERE employee_id = ?").all(empId) as Array<{
+    stored_filename?: string;
+  }>;
+  for (const d of docs) {
+    if (d.stored_filename) {
+      const p = path.resolve(paths.documentsDir, d.stored_filename);
+      if (p.startsWith(path.resolve(paths.documentsDir)) && fs.existsSync(p)) {
+        fs.unlinkSync(p);
+      }
+    }
+  }
+  // Delete child rows in FK-safe order before removing hr_employee
+  db.prepare("DELETE FROM hr_loprecord WHERE employee_id = ?").run(empId);
+  db.prepare("DELETE FROM hr_hourlypermission WHERE employee_id = ?").run(empId);
+  db.prepare("DELETE FROM hr_dailyattendance WHERE employee_id = ?").run(empId);
+  db.prepare("DELETE FROM hr_leaveapplication WHERE employee_id = ?").run(empId);
+  db.prepare("DELETE FROM hr_leavecredit WHERE employee_id = ?").run(empId);
+  db.prepare("DELETE FROM hr_leaveopeningbalance WHERE employee_id = ?").run(empId);
+  db.prepare("DELETE FROM hr_compoffrecord WHERE employee_id = ?").run(empId);
+  db.prepare("DELETE FROM hr_resignedemployee WHERE employee_id = ?").run(empId);
+  db.prepare("DELETE FROM hr_employeedocument WHERE employee_id = ?").run(empId);
+  db.prepare("DELETE FROM hr_salaryrevision WHERE employee_id = ?").run(empId);
+  db.prepare("DELETE FROM hr_salarydetail WHERE employee_id = ?").run(empId);
+  db.prepare("UPDATE hr_monthlyhrstatementrow SET employee_id = NULL WHERE employee_id = ?").run(empId);
+  db.prepare("UPDATE hr_recordcorrection SET employee_id = NULL WHERE employee_id = ?").run(empId);
+}
+
+export function permanentlyDeleteRecycleBinItem(
+  itemId: number,
+  actor?: AuthUserSummary | null,
+  forceCascade = false
+): { ok: boolean; message: string } {
   const db = getDb();
   const paths = getPaths();
   const item = db.prepare("SELECT * FROM hr_recyclebinitem WHERE id = ?").get(itemId) as Record<string, any> | undefined;
@@ -770,7 +804,7 @@ export function permanentlyDeleteRecycleBinItem(itemId: number, actor?: AuthUser
   if (item.is_permanently_deleted) return { ok: false, message: "This item has already been permanently deleted." };
 
   const blockers = checkPermanentDeleteDependencies(item);
-  if (blockers.length) {
+  if (blockers.length && !forceCascade) {
     return { ok: false, message: `Permanent deletion blocked: ${blockers.join(" ")}` };
   }
 
@@ -782,6 +816,9 @@ export function permanentlyDeleteRecycleBinItem(itemId: number, actor?: AuthUser
         | { id: number; photo_filename?: string }
         | undefined;
       if (emp) {
+        if (forceCascade) {
+          purgeEmployeeLinkedData(emp.id);
+        }
         if (emp.photo_filename) {
           const p = path.resolve(paths.photosDir, emp.photo_filename);
           if (p.startsWith(path.resolve(paths.photosDir)) && fs.existsSync(p)) {
@@ -801,6 +838,66 @@ export function permanentlyDeleteRecycleBinItem(itemId: number, actor?: AuthUser
 
   logAudit(actor, "PERMANENT_DELETE", item.model_name, item.object_pk, `Permanently deleted: ${item.display_title}`);
   return { ok: true, message: `Permanently deleted '${item.display_title}'.` };
+}
+
+export function bulkPermanentDeleteRecycleBinItems(
+  options: { ids?: number[]; deleteAll?: boolean; moduleKey?: string; forceCascade?: boolean },
+  actor?: AuthUserSummary | null
+): { ok: boolean; deleted: number; skipped: number; message: string } {
+  const db = getDb();
+  let targetIds = Array.isArray(options.ids) ? options.ids.map(Number).filter((n) => n > 0) : [];
+  if (options.deleteAll) {
+    const clause = options.moduleKey ? "AND module_key = ?" : "";
+    const args = options.moduleKey ? [options.moduleKey] : [];
+    const rows = db
+      .prepare(`SELECT id FROM hr_recyclebinitem WHERE is_restored = 0 AND is_permanently_deleted = 0 ${clause}`)
+      .all(...args) as Array<{ id: number }>;
+    targetIds = rows.map((r) => r.id);
+  }
+  if (!targetIds.length) {
+    return { ok: false, deleted: 0, skipped: 0, message: "No Recycle Bin items selected." };
+  }
+  let deleted = 0;
+  let skipped = 0;
+  for (const id of targetIds) {
+    const res = permanentlyDeleteRecycleBinItem(id, actor, options.forceCascade !== false);
+    if (res.ok) deleted += 1;
+    else skipped += 1;
+  }
+  return {
+    ok: deleted > 0,
+    deleted,
+    skipped,
+    message: `Permanently deleted ${deleted} record(s)${skipped ? ` (${skipped} skipped)` : ""}.`,
+  };
+}
+
+export function bulkRestoreRecycleBinItems(
+  ids: number[],
+  actor?: AuthUserSummary | null
+): { ok: boolean; restored: number; failed: number; errors: string[]; message: string } {
+  const cleanIds = Array.isArray(ids) ? ids.map(Number).filter((n) => n > 0) : [];
+  if (!cleanIds.length) {
+    return { ok: false, restored: 0, failed: 0, errors: [], message: "No Recycle Bin items selected." };
+  }
+  let restored = 0;
+  let failed = 0;
+  const errors: string[] = [];
+  for (const id of cleanIds) {
+    const res = restoreRecycleBinItem(id, actor);
+    if (res.ok) restored += 1;
+    else {
+      failed += 1;
+      errors.push(res.message);
+    }
+  }
+  return {
+    ok: restored > 0,
+    restored,
+    failed,
+    errors,
+    message: `Restored ${restored} record(s)${failed ? ` (${failed} could not be restored)` : ""}.`,
+  };
 }
 
 export function getModuleRecycleItems(moduleKey: string, limit = 20) {

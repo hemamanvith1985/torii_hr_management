@@ -15,6 +15,7 @@ export default function RecycleBinPage() {
   const [data, setData] = useState<any>(null);
   const [moduleFilter, setModuleFilter] = useState("");
   const [showHistory, setShowHistory] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [confirmState, setConfirmState] = useState<any>({ open: false });
   const [msg, setMsg] = useState<{ type: "success" | "danger"; text: string } | null>(null);
 
@@ -23,6 +24,7 @@ export default function RecycleBinPage() {
     if (moduleFilter) params.set("module", moduleFilter);
     if (showHistory) params.set("history", "1");
     setData(await apiFetch(`/api/settings/recycle-bin?${params.toString()}`));
+    setSelectedIds([]);
   }, [moduleFilter, showHistory]);
 
   useEffect(() => { if (user?.is_admin) void load(); }, [user, load]);
@@ -35,8 +37,26 @@ export default function RecycleBinPage() {
     const { id, mode } = confirmState;
     setConfirmState({ open: false });
     try {
-      const url = mode === "restore" ? `/api/settings/recycle-bin/${id}/restore` : `/api/settings/recycle-bin/${id}/permanent-delete`;
-      const res = await apiFetch<{ message: string }>(url, { method: "POST" });
+      let res: { message: string };
+      if (mode === "bulk-restore") {
+        res = await apiFetch<{ message: string }>("/api/settings/recycle-bin/bulk-restore", {
+          method: "POST",
+          body: JSON.stringify({ ids: selectedIds }),
+        });
+      } else if (mode === "bulk-delete") {
+        res = await apiFetch<{ message: string }>("/api/settings/recycle-bin/bulk-delete", {
+          method: "POST",
+          body: JSON.stringify({ ids: selectedIds, force: true }),
+        });
+      } else if (mode === "delete-all") {
+        res = await apiFetch<{ message: string }>("/api/settings/recycle-bin/bulk-delete", {
+          method: "POST",
+          body: JSON.stringify({ delete_all: true, module_key: moduleFilter || undefined, force: true }),
+        });
+      } else {
+        const url = mode === "restore" ? `/api/settings/recycle-bin/${id}/restore` : `/api/settings/recycle-bin/${id}/permanent-delete`;
+        res = await apiFetch<{ message: string }>(url, { method: "POST" });
+      }
       setMsg({ type: "success", text: res.message });
       await refreshAuth();
       await load();
@@ -44,6 +64,13 @@ export default function RecycleBinPage() {
       setMsg({ type: "danger", text: err?.message || "Action failed." });
     }
   };
+
+  const items: any[] = data?.items || [];
+  const activeItems = items.filter((it) => !it.is_restored && !it.is_permanently_deleted);
+  const allSelected = activeItems.length > 0 && selectedIds.length === activeItems.length;
+  const toggleAll = () => setSelectedIds(allSelected ? [] : activeItems.map((it) => it.id));
+  const toggleOne = (id: number) =>
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
   return (
     <AppShell pageTitle="Settings — Recycle Bin">
@@ -66,15 +93,96 @@ export default function RecycleBinPage() {
       </div>
 
       <div className="card">
-        <div className="card-header"><h2 className="card-title">Central Recycle Bin</h2></div>
+        <div className="card-header" style={{ flexWrap: "wrap", gap: 10 }}>
+          <h2 className="card-title">Central Recycle Bin ({activeItems.length})</h2>
+          {activeItems.length > 0 && (
+            <div className="action-group" style={{ flexWrap: "wrap" }}>
+              <button type="button" className="btn btn-outline btn-sm" onClick={toggleAll}>
+                {allSelected ? "Deselect All" : "Select All"}
+              </button>
+              {selectedIds.length > 0 && (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-success btn-sm"
+                    onClick={() =>
+                      setConfirmState({
+                        open: true,
+                        mode: "bulk-restore",
+                        title: "Restore Selected Records",
+                        msg: `Restore ${selectedIds.length} selected record(s)?`,
+                      })
+                    }
+                  >
+                    <RotateCcw size={13} /> Restore Selected ({selectedIds.length})
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-danger btn-sm"
+                    onClick={() =>
+                      setConfirmState({
+                        open: true,
+                        mode: "bulk-delete",
+                        title: "Permanently Delete Selected",
+                        msg: `Permanently delete ${selectedIds.length} selected record(s) including any linked history? This cannot be undone.`,
+                      })
+                    }
+                  >
+                    <Trash2 size={13} /> Delete Selected ({selectedIds.length})
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                className="btn btn-danger btn-sm"
+                onClick={() =>
+                  setConfirmState({
+                    open: true,
+                    mode: "delete-all",
+                    title: "Delete All Recycle Bin Records",
+                    msg: `Permanently delete ALL ${activeItems.length} active record(s) in this view (including any linked history)? This cannot be undone.`,
+                  })
+                }
+              >
+                <Trash2 size={13} /> Delete All
+              </button>
+            </div>
+          )}
+        </div>
         <div className="table-responsive">
           <table>
-            <thead><tr><th>Module</th><th>Record</th><th>Details</th><th>Deleted By</th><th>Deleted On</th><th>Status / Actions</th></tr></thead>
+            <thead>
+              <tr>
+                <th style={{ width: 38, textAlign: "center" }}>
+                  <input
+                    type="checkbox"
+                    checked={allSelected}
+                    onChange={toggleAll}
+                    disabled={activeItems.length === 0}
+                    aria-label="Select All Recycle Bin Items"
+                  />
+                </th>
+                <th>Module</th><th>Record</th><th>Details</th><th>Deleted By</th><th>Deleted On</th><th>Status / Actions</th>
+              </tr>
+            </thead>
             <tbody>
-              {(data?.items || []).map((it: any) => {
+              {items.map((it: any) => {
                 const blocked = (it.blockers || []).length > 0;
+                const isActiveItem = !it.is_restored && !it.is_permanently_deleted;
                 return (
                   <tr key={it.id}>
+                    <td style={{ textAlign: "center" }}>
+                      {isActiveItem ? (
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.includes(it.id)}
+                          onChange={() => toggleOne(it.id)}
+                          aria-label={`Select ${it.display_title}`}
+                        />
+                      ) : (
+                        "—"
+                      )}
+                    </td>
                     <td><span className="badge">{it.module_label}</span></td>
                     <td><strong>{it.display_title}</strong></td>
                     <td style={{ fontSize: 12.5 }}>{it.details_summary}</td>
@@ -111,7 +219,7 @@ export default function RecycleBinPage() {
                   </tr>
                 );
               })}
-              {(data?.items || []).length === 0 && <tr><td colSpan={6}>Recycle Bin is empty.</td></tr>}
+              {items.length === 0 && <tr><td colSpan={7}>Recycle Bin is empty.</td></tr>}
             </tbody>
           </table>
         </div>
@@ -121,8 +229,8 @@ export default function RecycleBinPage() {
         open={Boolean(confirmState.open)}
         title={confirmState.title || "Confirm"}
         message={confirmState.msg || ""}
-        confirmLabel={confirmState.mode === "restore" ? "Restore" : "Permanent Delete"}
-        confirmClass={confirmState.mode === "restore" ? "btn-success" : "btn-danger"}
+        confirmLabel={confirmState.mode === "restore" || confirmState.mode === "bulk-restore" ? "Restore" : "Permanent Delete"}
+        confirmClass={confirmState.mode === "restore" || confirmState.mode === "bulk-restore" ? "btn-success" : "btn-danger"}
         onConfirm={() => void handleConfirm()}
         onCancel={() => setConfirmState({ open: false })}
       />

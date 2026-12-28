@@ -2,6 +2,8 @@ import { Router } from "express";
 import { getDb } from "../db/connection.js";
 import {
   MODULE_LABELS,
+  bulkPermanentDeleteRecycleBinItems,
+  bulkRestoreRecycleBinItems,
   checkPermanentDeleteDependencies,
   permanentlyDeleteRecycleBinItem,
   restoreRecycleBinItem,
@@ -223,6 +225,34 @@ router.get("/recycle-bin", requireAdmin, (req, res) => {
     items,
     module_choices: Object.entries(MODULE_LABELS).map(([value, label]) => ({ value, label })),
   });
+});
+
+router.post("/recycle-bin/bulk-delete", requireAdmin, (req, res) => {
+  const b = req.body || {};
+  const result = bulkPermanentDeleteRecycleBinItems(
+    {
+      ids: Array.isArray(b.ids) ? b.ids : [],
+      deleteAll: Boolean(b.delete_all),
+      moduleKey: b.module_key ? String(b.module_key) : undefined,
+      forceCascade: b.force !== false,
+    },
+    req.hrUser
+  );
+  if (!result.ok) {
+    res.status(400).json({ error: result.message });
+    return;
+  }
+  res.json(result);
+});
+
+router.post("/recycle-bin/bulk-restore", requireAdmin, (req, res) => {
+  const b = req.body || {};
+  const result = bulkRestoreRecycleBinItems(Array.isArray(b.ids) ? b.ids : [], req.hrUser);
+  if (!result.ok) {
+    res.status(400).json({ error: result.message });
+    return;
+  }
+  res.json(result);
 });
 
 router.post("/recycle-bin/:id/restore", requireAdmin, (req, res) => {

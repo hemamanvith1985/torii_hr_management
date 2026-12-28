@@ -549,6 +549,18 @@ test("Django pbkdf2_sha256 compatibility & end-to-end HRMS workflows", async () 
     assert.ok(masterXlsx.length > 1000);
     assert.equal(singleSheetPdf.subarray(0, 4).toString("utf-8"), "%PDF");
     assert.equal(allSheetsPdf.subarray(0, 4).toString("utf-8"), "%PDF");
+
+    // Bulk Recycle Bin Delete All / Select All check (cascade deletes employee with linked attendance/leaves safely)
+    const delEmpRes = await reqWithCookie(baseUrl, `/api/employees/${emp1.json.id}`, { method: "DELETE" }, cookie);
+    assert.equal(delEmpRes.status, 200);
+    const bulkDelRes = await reqWithCookie(
+      baseUrl,
+      "/api/settings/recycle-bin/bulk-delete",
+      { method: "POST", body: JSON.stringify({ ids: [delEmpRes.json.recycle_bin_id], force: true }) },
+      cookie
+    );
+    assert.equal(bulkDelRes.status, 200);
+    assert.equal(bulkDelRes.json.deleted, 1);
   } finally {
     server.close();
   }

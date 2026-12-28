@@ -21,8 +21,15 @@ export default function BackupRestorePage() {
   const [restorePw, setRestorePw] = useState("");
   const [confirmRestore, setConfirmRestore] = useState(false);
   const [restoreFile, setRestoreFile] = useState<File | null>(null);
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [msg, setMsg] = useState<{ type: "success" | "danger"; text: string } | null>(null);
-  const [binConfirm, setBinConfirm] = useState<{ open: boolean; itemId: number; mode: "restore" | "purge"; title: string; msg: string }>({
+  const [binConfirm, setBinConfirm] = useState<{
+    open: boolean;
+    itemId: number;
+    mode: "restore" | "purge" | "bulk-restore" | "bulk-delete" | "delete-all";
+    title: string;
+    msg: string;
+  }>({
     open: false,
     itemId: 0,
     mode: "restore",
@@ -32,6 +39,7 @@ export default function BackupRestorePage() {
 
   const load = async () => {
     setData(await apiFetch("/api/backup"));
+    setSelectedIds([]);
   };
 
   useEffect(() => { if (user?.is_admin) void load(); }, [user]);
@@ -80,8 +88,26 @@ export default function BackupRestorePage() {
     const { itemId, mode } = binConfirm;
     setBinConfirm((s) => ({ ...s, open: false }));
     try {
-      const url = mode === "restore" ? `/api/settings/recycle-bin/${itemId}/restore` : `/api/settings/recycle-bin/${itemId}/permanent-delete`;
-      const res = await apiFetch<{ message: string }>(url, { method: "POST" });
+      let res: { message: string };
+      if (mode === "bulk-restore") {
+        res = await apiFetch<{ message: string }>("/api/settings/recycle-bin/bulk-restore", {
+          method: "POST",
+          body: JSON.stringify({ ids: selectedIds }),
+        });
+      } else if (mode === "bulk-delete") {
+        res = await apiFetch<{ message: string }>("/api/settings/recycle-bin/bulk-delete", {
+          method: "POST",
+          body: JSON.stringify({ ids: selectedIds, force: true }),
+        });
+      } else if (mode === "delete-all") {
+        res = await apiFetch<{ message: string }>("/api/settings/recycle-bin/bulk-delete", {
+          method: "POST",
+          body: JSON.stringify({ delete_all: true, force: true }),
+        });
+      } else {
+        const url = mode === "restore" ? `/api/settings/recycle-bin/${itemId}/restore` : `/api/settings/recycle-bin/${itemId}/permanent-delete`;
+        res = await apiFetch<{ message: string }>(url, { method: "POST" });
+      }
       setMsg({ type: "success", text: res.message });
       await refreshAuth();
       await load();
@@ -91,6 +117,10 @@ export default function BackupRestorePage() {
   };
 
   const deletedItems: RecycleBinItem[] = data?.deleted_items || [];
+  const allSelected = deletedItems.length > 0 && selectedIds.length === deletedItems.length;
+  const toggleAll = () => setSelectedIds(allSelected ? [] : deletedItems.map((it) => it.id));
+  const toggleOne = (id: number) =>
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
   return (
     <AppShell pageTitle="Backup & Restore">
@@ -154,19 +184,86 @@ export default function BackupRestorePage() {
 
       {/* Deleted Employees & Records Restore Panel */}
       <div className="card">
-        <div className="card-header">
+        <div className="card-header" style={{ flexWrap: "wrap", gap: 10 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <h2 className="card-title">Deleted Records &amp; Restore (Recycle Bin)</h2>
             <span className="badge badge-amber">{deletedItems.length}</span>
           </div>
-          <Link href="/settings/recycle-bin" className="btn btn-outline btn-sm">
-            Open Full Recycle Bin
-          </Link>
+          <div className="action-group" style={{ flexWrap: "wrap" }}>
+            {deletedItems.length > 0 && (
+              <>
+                <button type="button" className="btn btn-outline btn-sm" onClick={toggleAll}>
+                  {allSelected ? "Deselect All" : "Select All"}
+                </button>
+                {selectedIds.length > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-success btn-sm"
+                      onClick={() =>
+                        setBinConfirm({
+                          open: true,
+                          itemId: 0,
+                          mode: "bulk-restore",
+                          title: "Restore Selected Records",
+                          msg: `Restore ${selectedIds.length} selected record(s) from the Recycle Bin?`,
+                        })
+                      }
+                    >
+                      <RotateCcw size={13} /> Restore Selected ({selectedIds.length})
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-danger btn-sm"
+                      onClick={() =>
+                        setBinConfirm({
+                          open: true,
+                          itemId: 0,
+                          mode: "bulk-delete",
+                          title: "Permanently Delete Selected",
+                          msg: `Permanently delete ${selectedIds.length} selected record(s) including any linked history? This cannot be undone.`,
+                        })
+                      }
+                    >
+                      <Trash2 size={13} /> Delete Selected ({selectedIds.length})
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-danger btn-sm"
+                  onClick={() =>
+                    setBinConfirm({
+                      open: true,
+                      itemId: 0,
+                      mode: "delete-all",
+                      title: "Delete All Recycle Bin Records",
+                      msg: `Permanently delete ALL ${deletedItems.length} record(s) in the Recycle Bin (including any linked history)? This cannot be undone.`,
+                    })
+                  }
+                >
+                  <Trash2 size={13} /> Delete All
+                </button>
+              </>
+            )}
+            <Link href="/settings/recycle-bin" className="btn btn-outline btn-sm">
+              Open Full Recycle Bin
+            </Link>
+          </div>
         </div>
         <div className="table-responsive">
           <table>
             <thead>
               <tr>
+                <th style={{ width: 38, textAlign: "center" }}>
+                  <input
+                    type="checkbox"
+                    checked={allSelected}
+                    onChange={toggleAll}
+                    disabled={deletedItems.length === 0}
+                    aria-label="Select All Deleted Records"
+                  />
+                </th>
                 <th>Module</th>
                 <th>Deleted Record</th>
                 <th>Details</th>
@@ -178,8 +275,17 @@ export default function BackupRestorePage() {
             <tbody>
               {deletedItems.map((it) => {
                 const blocked = (it.blockers || []).length > 0;
+                const checked = selectedIds.includes(it.id);
                 return (
                   <tr key={it.id}>
+                    <td style={{ textAlign: "center" }}>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleOne(it.id)}
+                        aria-label={`Select ${it.display_title}`}
+                      />
+                    </td>
                     <td><span className="badge">{it.module_label}</span></td>
                     <td><strong>{it.display_title}</strong></td>
                     <td style={{ fontSize: 12.5 }}>{it.details_summary}</td>
@@ -230,7 +336,7 @@ export default function BackupRestorePage() {
               })}
               {deletedItems.length === 0 && (
                 <tr>
-                  <td colSpan={6}>No deleted employees or records awaiting restore.</td>
+                  <td colSpan={7}>No deleted employees or records awaiting restore.</td>
                 </tr>
               )}
             </tbody>
@@ -264,8 +370,8 @@ export default function BackupRestorePage() {
         open={binConfirm.open}
         title={binConfirm.title}
         message={binConfirm.msg}
-        confirmLabel={binConfirm.mode === "restore" ? "Restore" : "Permanently Delete"}
-        confirmClass={binConfirm.mode === "restore" ? "btn-success" : "btn-danger"}
+        confirmLabel={binConfirm.mode === "restore" || binConfirm.mode === "bulk-restore" ? "Restore" : "Permanently Delete"}
+        confirmClass={binConfirm.mode === "restore" || binConfirm.mode === "bulk-restore" ? "btn-success" : "btn-danger"}
         onConfirm={() => void handleBinAction()}
         onCancel={() => setBinConfirm((s) => ({ ...s, open: false }))}
       />
