@@ -48,6 +48,7 @@ const SHEET_SECTIONS: SectionDef[] = [
     title: "Employment Details",
     fields: [
       { key: "employee_id", label: "Unique Employee ID" },
+      { key: "seniority_order", label: "Seniority Rank (1 = Senior)" },
       { key: "designation", label: "Designation" },
       { key: "department", label: "Department Name" },
       { key: "date_of_joining", label: "Date of Joining", type: "date" },
@@ -142,10 +143,13 @@ export default function EmployeeInformationSheetPage() {
   const { user, refreshAuth } = useAuth();
   const [employees, setEmployees] = useState<any[]>([]);
   const [q, setQ] = useState("");
-  const [sort, setSort] = useState("name_asc");
+  const [sort, setSort] = useState("senior_to_junior");
   const [selectedId, setSelectedId] = useState<number>(0);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<Record<string, string>>({});
+  const [desigReason, setDesigReason] = useState("");
+  const [desigEffDate, setDesigEffDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [confirmDesig, setConfirmDesig] = useState(false);
   const [revealSensitive, setRevealSensitive] = useState(false);
   const [saving, setSaving] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -156,7 +160,8 @@ export default function EmployeeInformationSheetPage() {
     const params = new URLSearchParams();
     if (q) params.set("q", q);
     if (sort) params.set("sort", sort);
-    const res = await apiFetch<{ employees: any[] }>(`/api/employees?${params.toString()}`);
+    const res = await apiFetch<{ employees: any[]; active_sort?: string }>(`/api/employees?${params.toString()}`);
+    if (res.active_sort) setSort(res.active_sort);
     const list = res.employees || [];
     setEmployees(list);
     setSelectedId((prev) => {
@@ -205,8 +210,7 @@ export default function EmployeeInformationSheetPage() {
     setMsg(null);
   };
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const executeSave = async () => {
     if (!selectedEmp || !user?.is_admin) return;
     setSaving(true);
     setMsg(null);
@@ -216,11 +220,16 @@ export default function EmployeeInformationSheetPage() {
         const dbKey = k === "staff_full_name" ? "full_name" : k;
         payload[dbKey] = v;
       });
+      if ((draft.designation || "").trim() !== (selectedEmp.designation || "").trim()) {
+        payload.designation_change_reason = desigReason || "Designation updated by HR";
+        payload.designation_effective_date = desigEffDate;
+      }
       await apiFetch(`/api/employees/${selectedEmp.id}`, {
         method: "PUT",
         body: JSON.stringify(payload),
       });
       setEditing(false);
+      setDesigReason("");
       setMsg({ type: "success", text: `Saved Employee Information Sheet for ${payload.full_name || selectedEmp.full_name}.` });
       await load();
     } catch (err: any) {
@@ -228,6 +237,16 @@ export default function EmployeeInformationSheetPage() {
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedEmp || !user?.is_admin) return;
+    if ((draft.designation || "").trim() !== (selectedEmp.designation || "").trim()) {
+      setConfirmDesig(true);
+      return;
+    }
+    await executeSave();
   };
 
   const handleDelete = async () => {
@@ -316,12 +335,16 @@ export default function EmployeeInformationSheetPage() {
           <select
             aria-label="Sort Employees"
             value={sort}
-            onChange={(e) => setSort(e.target.value)}
+            onChange={(e) => {
+              const next = e.target.value;
+              setSort(next);
+              void apiFetch("/api/employees/sort-preference", { method: "PUT", body: JSON.stringify({ sort: next }) }).catch(() => {});
+            }}
             style={{ padding: "6px 10px", minWidth: 175 }}
           >
-            <option value="name_asc">Sort: Name (A → Z)</option>
-            <option value="junior_to_senior">Sort: Junior → Senior</option>
             <option value="senior_to_junior">Sort: Senior → Junior</option>
+            <option value="junior_to_senior">Sort: Junior → Senior</option>
+            <option value="name_asc">Sort: Name (A → Z)</option>
             <option value="id_asc">Sort: ID (Low → High)</option>
             <option value="id_desc">Sort: ID (High → Low)</option>
           </select>
@@ -448,6 +471,26 @@ export default function EmployeeInformationSheetPage() {
 
           {/* All Six Sections in Official Label-Value Tables */}
           <div className="info-sheet-body">
+            {editing && user?.is_admin && (draft.designation || "").trim() !== (selectedEmp.designation || "").trim() && (
+              <div className="alert alert-info" style={{ marginBottom: 0 }}>
+                <strong>Designation Change Detected:</strong>{" "}
+                <code>{selectedEmp.designation || "—"}</code> &rarr; <code>{draft.designation || "—"}</code>
+                <div className="form-grid" style={{ marginTop: 10 }}>
+                  <div className="form-group">
+                    <label>Effective Date</label>
+                    <input type="date" value={desigEffDate} onChange={(e) => setDesigEffDate(e.target.value)} />
+                  </div>
+                  <div className="form-group">
+                    <label>Reason / Promotion Notes</label>
+                    <input
+                      value={desigReason}
+                      onChange={(e) => setDesigReason(e.target.value)}
+                      placeholder="e.g. Promotion / Role change"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
             {visibleSections.map((sec) => {
               const rows = groupFieldsIntoRows(sec.fields);
               return (
@@ -554,6 +597,19 @@ export default function EmployeeInformationSheetPage() {
           </div>
         </form>
       )}
+
+      <ConfirmActionModal
+        open={confirmDesig}
+        title="Confirm Designation Change"
+        message={`Change designation for '${selectedEmp?.full_name}' from '${selectedEmp?.designation || "—"}' to '${draft.designation || "—"}'? A revision history entry will be saved.`}
+        confirmLabel="Confirm & Save Designation"
+        confirmClass="btn-primary"
+        onConfirm={() => {
+          setConfirmDesig(false);
+          void executeSave();
+        }}
+        onCancel={() => setConfirmDesig(false)}
+      />
 
       <ConfirmActionModal
         open={confirmDel.open}

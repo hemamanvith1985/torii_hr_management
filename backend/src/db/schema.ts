@@ -424,6 +424,18 @@ export function ensureSchemaAndDefaults(db: Database.Database): void {
       updated_by_name TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS hr_designationhistory (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      employee_id INTEGER NOT NULL REFERENCES hr_employee(id) ON DELETE CASCADE,
+      previous_designation TEXT NOT NULL DEFAULT '',
+      new_designation TEXT NOT NULL DEFAULT '',
+      effective_date TEXT NOT NULL DEFAULT '',
+      reason TEXT NOT NULL DEFAULT '',
+      changed_by_id INTEGER NULL REFERENCES auth_user(id) ON DELETE SET NULL,
+      changed_by_name TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
   `);
 
   // Safe idempotent migrations for existing SQLite databases
@@ -435,6 +447,8 @@ export function ensureSchemaAndDefaults(db: Database.Database): void {
   ]) {
     addColumnIfMissing(db, "hr_employee", col, "TEXT NOT NULL DEFAULT ''");
   }
+  addColumnIfMissing(db, "hr_employee", "seniority_order", "INTEGER NULL");
+  addColumnIfMissing(db, "hr_systemsetting", "default_employee_sort", "TEXT NOT NULL DEFAULT 'senior_to_junior'");
   addColumnIfMissing(db, "hr_systemsetting", "weekly_off_days", "TEXT NOT NULL DEFAULT '0'");
   addColumnIfMissing(db, "hr_systemsetting", "comp_off_expiry_days", "INTEGER NOT NULL DEFAULT 90");
   addColumnIfMissing(db, "hr_compoffrecord", "holiday_type", "TEXT NOT NULL DEFAULT 'Sunday / Weekly Off'");

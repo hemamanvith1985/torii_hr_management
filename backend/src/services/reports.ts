@@ -3,6 +3,7 @@ import path from "node:path";
 import ExcelJS from "exceljs";
 import PDFDocument from "pdfkit";
 import { getDb } from "../db/connection.js";
+import { resolveEmployeeOrderClause } from "../utils/employeeSort.js";
 import { MONTH_NAMES, fmtDateDisplay, fmtNum, round2, todayIso } from "../utils/format.js";
 import {
   buildAnnualLeaveSummary,
@@ -71,7 +72,7 @@ export function filterEmployees(params: ReportFilterParams, statusFilter?: strin
     sql += " AND lower(department) = lower(?)";
     args.push(params.department.trim());
   }
-  sql += " ORDER BY full_name, employee_id";
+  sql += ` ${resolveEmployeeOrderClause()}`;
   return db.prepare(sql).all(...args) as Array<Record<string, any>>;
 }
 
@@ -129,7 +130,7 @@ export function generateReportDataset(reportKey: string, params: ReportFilterPar
       .prepare(
         `SELECT a.*, e.employee_id AS emp_code, e.full_name, e.department
          FROM hr_dailyattendance a JOIN hr_employee e ON e.id = a.employee_id
-         ${f.where} ORDER BY a.date DESC, e.full_name`
+         ${f.where} ORDER BY a.date DESC, ${resolveEmployeeOrderClause(undefined, "e").replace("ORDER BY ", "")}`
       )
       .all(...f.args) as Array<any>;
     return {
@@ -154,7 +155,7 @@ export function generateReportDataset(reportKey: string, params: ReportFilterPar
       .prepare(
         `SELECT l.*, e.employee_id AS emp_code, e.full_name, e.department
          FROM hr_leaveapplication l JOIN hr_employee e ON e.id = l.employee_id
-         ${f.where} ORDER BY l.from_date DESC, e.full_name`
+         ${f.where} ORDER BY l.from_date DESC, ${resolveEmployeeOrderClause(undefined, "e").replace("ORDER BY ", "")}`
       )
       .all(...f.args) as Array<any>;
     return {
@@ -328,7 +329,7 @@ export function generateReportDataset(reportKey: string, params: ReportFilterPar
       .prepare(
         `SELECT c.*, e.employee_id AS emp_code, e.full_name, e.department, e.date_of_joining
          FROM hr_leavecredit c JOIN hr_employee e ON e.id = c.employee_id
-         WHERE ${clauses.join(" AND ")} ORDER BY c.month, c.credit_date, e.full_name`
+         WHERE ${clauses.join(" AND ")} ORDER BY c.month, c.credit_date, ${resolveEmployeeOrderClause(undefined, "e").replace("ORDER BY ", "")}`
       )
       .all(...args) as Array<any>;
     return {
@@ -438,7 +439,7 @@ export function generateReportDataset(reportKey: string, params: ReportFilterPar
       .prepare(
         `SELECT c.*, e.employee_id AS emp_code, e.full_name
          FROM hr_compoffrecord c JOIN hr_employee e ON e.id = c.employee_id
-         ${f.where} ORDER BY e.full_name, c.worked_date DESC`
+         ${f.where} ${resolveEmployeeOrderClause(undefined, "e")}, c.worked_date DESC`
       )
       .all(...f.args) as Array<any>;
     return {
@@ -464,7 +465,7 @@ export function generateReportDataset(reportKey: string, params: ReportFilterPar
       .prepare(
         `SELECT l.*, e.employee_id AS emp_code, e.full_name, e.department
          FROM hr_loprecord l JOIN hr_employee e ON e.id = l.employee_id
-         ${f.where} ORDER BY l.date DESC, e.full_name`
+         ${f.where} ORDER BY l.date DESC, ${resolveEmployeeOrderClause(undefined, "e").replace("ORDER BY ", "")}`
       )
       .all(...f.args) as Array<any>;
     return {

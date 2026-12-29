@@ -8,6 +8,7 @@ import { computeEmploymentDuration } from "../services/reports.js";
 import { getModuleRecycleItems, softDeleteDocument, softDeleteResigned, softDeleteSalary } from "../services/recycleBin.js";
 import { logAudit } from "../utils/audit.js";
 import { requireAdmin, requireModuleAccess } from "../utils/auth.js";
+import { resolveEmployeeOrderClause } from "../utils/employeeSort.js";
 import { nowIso, todayIso } from "../utils/format.js";
 
 const router = Router();
@@ -25,7 +26,7 @@ router.get("/resigned", requireModuleAccess("resigned"), (req, res) => {
     sql += " AND (e.full_name LIKE ? OR e.employee_id LIKE ?)";
     args.push(`%${q}%`, `%${q}%`);
   }
-  sql += " ORDER BY r.last_working_date DESC, e.full_name";
+  sql += ` ${resolveEmployeeOrderClause(undefined, "e")}`;
   const rows = (db.prepare(sql).all(...args) as Array<Record<string, any>>).map((r) => ({
     ...r,
     total_employment_duration: computeEmploymentDuration(r.date_of_joining, r.last_working_date),
@@ -33,7 +34,7 @@ router.get("/resigned", requireModuleAccess("resigned"), (req, res) => {
 
   res.json({
     resigned_records: rows,
-    employees: db.prepare("SELECT id, employee_id, full_name FROM hr_employee WHERE is_deleted = 0 AND is_archived = 0 ORDER BY full_name").all(),
+    employees: db.prepare(`SELECT id, employee_id, full_name FROM hr_employee WHERE is_deleted = 0 AND is_archived = 0 ${resolveEmployeeOrderClause()}`).all(),
     deleted_items: getModuleRecycleItems("resigned"),
   });
 });
@@ -135,12 +136,12 @@ router.get("/documents", requireModuleAccess("documents"), (req, res) => {
     .prepare(
       `SELECT d.*, e.employee_id AS emp_code, e.full_name AS employee_name
        FROM hr_employeedocument d JOIN hr_employee e ON e.id = d.employee_id
-       WHERE ${clauses.join(" AND ")} ORDER BY e.full_name, d.category`
+       WHERE ${clauses.join(" AND ")} ${resolveEmployeeOrderClause(undefined, "e")}, d.category`
     )
     .all(...args);
   res.json({
     documents: docs,
-    employees: db.prepare("SELECT id, employee_id, full_name FROM hr_employee WHERE is_deleted = 0 AND is_archived = 0 ORDER BY full_name").all(),
+    employees: db.prepare(`SELECT id, employee_id, full_name FROM hr_employee WHERE is_deleted = 0 AND is_archived = 0 ${resolveEmployeeOrderClause()}`).all(),
     deleted_items: getModuleRecycleItems("documents"),
   });
 });
@@ -250,7 +251,7 @@ router.get("/salary", requireAdmin, (req, res) => {
     sql += " AND (e.full_name LIKE ? OR e.employee_id LIKE ?)";
     args.push(`%${q}%`, `%${q}%`);
   }
-  sql += " ORDER BY e.full_name";
+  sql += ` ${resolveEmployeeOrderClause(undefined, "e")}`;
   const rows = (db.prepare(sql).all(...args) as Array<Record<string, any>>).map((s) => {
     const lop = (
       db.prepare("SELECT COALESCE(SUM(days), 0) AS t FROM hr_loprecord WHERE employee_id = ? AND year = ? AND month = ?").get(s.employee_id, year, month) as any
@@ -271,7 +272,7 @@ router.get("/salary", requireAdmin, (req, res) => {
     selected_month: month,
     salary_records: rows,
     revisions,
-    employees: db.prepare("SELECT id, employee_id, full_name FROM hr_employee WHERE is_deleted = 0 AND is_archived = 0 ORDER BY full_name").all(),
+    employees: db.prepare(`SELECT id, employee_id, full_name FROM hr_employee WHERE is_deleted = 0 AND is_archived = 0 ${resolveEmployeeOrderClause()}`).all(),
     deleted_items: getModuleRecycleItems("salary"),
   });
 });

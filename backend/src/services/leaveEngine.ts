@@ -1,4 +1,5 @@
 import { getDb } from "../db/connection.js";
+import { resolveEmployeeOrderClause } from "../utils/employeeSort.js";
 import { fmtDateShort, nowIso, parseIsoDate, round2, toIsoDate, todayIso } from "../utils/format.js";
 
 export const ATTENDANCE_STATUS_CHOICES = [
@@ -671,7 +672,7 @@ export function previewAutomaticClCredits(asOfDateStr?: string, firstMonthRule?:
 
   const employees = db
     .prepare(
-      `SELECT * FROM hr_employee WHERE is_deleted = 0 AND is_archived = 0 AND employee_status IN ('Active', 'On Notice') ORDER BY full_name, employee_id`
+      `SELECT * FROM hr_employee WHERE is_deleted = 0 AND is_archived = 0 AND employee_status IN ('Active', 'On Notice') ${resolveEmployeeOrderClause()}`
     )
     .all() as Array<Record<string, any>>;
 
@@ -894,7 +895,7 @@ export function buildMonthlyAttendanceReport(year: number, month: number, depart
     sql += " AND (e.full_name LIKE ? OR e.employee_id LIKE ?)";
     params.push(`%${search}%`, `%${search}%`);
   }
-  sql += " ORDER BY e.full_name, e.employee_id";
+  sql += ` ${resolveEmployeeOrderClause(undefined, "e")}`;
   const emps = db.prepare(sql).all(...params) as Array<Record<string, any>>;
 
   const rows: Array<any> = [];
@@ -974,7 +975,7 @@ export function buildAnnualLeaveSummary(year: number, department = "", search = 
     sql += " AND (full_name LIKE ? OR employee_id LIKE ?)";
     params.push(`%${search}%`, `%${search}%`);
   }
-  sql += " ORDER BY full_name, employee_id";
+  sql += ` ${resolveEmployeeOrderClause()}`;
   const emps = db.prepare(sql).all(...params) as Array<Record<string, any>>;
 
   return emps.map((emp) => {

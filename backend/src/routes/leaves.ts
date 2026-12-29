@@ -21,6 +21,7 @@ import {
 } from "../services/recycleBin.js";
 import { logAudit, logRecordCorrection } from "../utils/audit.js";
 import { requireAdmin, requireModuleAccess } from "../utils/auth.js";
+import { resolveEmployeeOrderClause } from "../utils/employeeSort.js";
 import { MONTH_NAMES, nowIso, round2, todayIso } from "../utils/format.js";
 
 const router = Router();
@@ -55,7 +56,7 @@ router.get("/", requireModuleAccess("leave"), (req, res) => {
     empSql += " AND (full_name LIKE ? OR employee_id LIKE ?)";
     empArgs.push(`%${empFilter}%`, `%${empFilter}%`);
   }
-  empSql += " ORDER BY full_name, employee_id";
+  empSql += ` ${resolveEmployeeOrderClause()}`;
   const emps = db.prepare(empSql).all(...empArgs) as Array<Record<string, any>>;
 
   const balanceRows = emps.map((emp) => {
@@ -159,7 +160,7 @@ router.get("/", requireModuleAccess("leave"), (req, res) => {
     permission_summaries: permissionSummaries,
     corrections,
     all_employees: db
-      .prepare("SELECT id, employee_id, full_name, date_of_joining FROM hr_employee WHERE is_deleted = 0 AND is_archived = 0 ORDER BY full_name")
+      .prepare(`SELECT id, employee_id, full_name, date_of_joining FROM hr_employee WHERE is_deleted = 0 AND is_archived = 0 ${resolveEmployeeOrderClause()}`)
       .all(),
     deleted_items: getModuleRecycleItems("leave"),
   });

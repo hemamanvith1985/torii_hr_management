@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Eye, Pencil, Plus, Search, Trash2, UserCheck, UserMinus, Users } from "lucide-react";
+import { ArrowUpDown, Eye, Pencil, Plus, Save, Search, Trash2, UserCheck, UserMinus, Users } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import { EmployeeExcelImportModal } from "@/components/EmployeeExcelImportModal";
@@ -20,8 +20,11 @@ export default function EmployeesListPage() {
   });
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
-  const [sort, setSort] = useState("name_asc");
+  const [sort, setSort] = useState("senior_to_junior");
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [editingOrder, setEditingOrder] = useState(false);
+  const [rankDraft, setRankDraft] = useState<Record<number, string>>({});
+  const [savingOrder, setSavingOrder] = useState(false);
   const [msg, setMsg] = useState<{ type: "success" | "danger" | "warning"; text: string } | null>(null);
   const [confirmDel, setConfirmDel] = useState<{
     open: boolean;
@@ -31,13 +34,20 @@ export default function EmployeesListPage() {
   }>({ open: false, mode: "single", id: 0, name: "" });
   const [uploadOpen, setUploadOpen] = useState(false);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (persistSort = false) => {
     const params = new URLSearchParams();
     if (q) params.set("q", q);
     if (status) params.set("status", status);
     if (sort) params.set("sort", sort);
+    if (persistSort) params.set("persist", "1");
     const res = await apiFetch(`/api/employees?${params.toString()}`);
     setData(res);
+    if (res.active_sort && !persistSort) setSort(res.active_sort);
+    const nextRanks: Record<number, string> = {};
+    (res.employees || []).forEach((e: any) => {
+      nextRanks[e.id] = e.seniority_order ? String(e.seniority_order) : "";
+    });
+    setRankDraft(nextRanks);
     setSelectedIds([]);
   }, [q, status, sort]);
 
@@ -73,6 +83,51 @@ export default function EmployeesListPage() {
       await load();
     } catch (err: any) {
       setMsg({ type: "danger", text: err?.message || "Delete failed." });
+    }
+  };
+
+  const handleSortChange = async (nextSort: string) => {
+    setSort(nextSort);
+    try {
+      await apiFetch("/api/employees/sort-preference", {
+        method: "PUT",
+        body: JSON.stringify({ sort: nextSort }),
+      });
+      const label =
+        nextSort === "senior_to_junior"
+          ? "Senior → Junior"
+          : nextSort === "junior_to_senior"
+          ? "Junior → Senior"
+          : nextSort === "id_asc"
+          ? "ID (Low → High)"
+          : nextSort === "id_desc"
+          ? "ID (High → Low)"
+          : "Name (A → Z)";
+      setMsg({ type: "success", text: `Employee order set to "${label}" across Employee Directory, Attendance, Leave, and all Reports.` });
+    } catch {
+      // still applies locally
+    }
+  };
+
+  const handleSaveOrder = async () => {
+    setSavingOrder(true);
+    try {
+      const items = data.employees.map((e: any) => ({
+        id: e.id,
+        seniority_order: rankDraft[e.id] ?? "",
+      }));
+      await apiFetch("/api/employees/seniority-order", {
+        method: "PUT",
+        body: JSON.stringify({ items }),
+      });
+      setEditingOrder(false);
+      setSort("senior_to_junior");
+      setMsg({ type: "success", text: "Seniority Rank numbers saved! Applied Senior → Junior order across Attendance and all Reports." });
+      await load();
+    } catch (err: any) {
+      setMsg({ type: "danger", text: err?.message || "Failed to save seniority order." });
+    } finally {
+      setSavingOrder(false);
     }
   };
 
@@ -142,15 +197,37 @@ export default function EmployeesListPage() {
           <select
             aria-label="Sort Employees"
             value={sort}
-            onChange={(e) => setSort(e.target.value)}
+            onChange={(e) => void handleSortChange(e.target.value)}
             style={{ padding: "6px 10px", minWidth: 185 }}
           >
-            <option value="name_asc">Sort: Name (A → Z)</option>
-            <option value="junior_to_senior">Sort: Junior → Senior</option>
             <option value="senior_to_junior">Sort: Senior → Junior</option>
+            <option value="junior_to_senior">Sort: Junior → Senior</option>
+            <option value="name_asc">Sort: Name (A → Z)</option>
             <option value="id_asc">Sort: ID (Low → High)</option>
             <option value="id_desc">Sort: ID (High → Low)</option>
           </select>
+
+          {user?.is_admin && (
+            editingOrder ? (
+              <>
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => void handleSaveOrder()} disabled={savingOrder}>
+                  <Save size={13} /> {savingOrder ? "Saving..." : "Save Rank Order"}
+                </button>
+                <button type="button" className="btn btn-outline btn-sm" onClick={() => setEditingOrder(false)}>
+                  Cancel
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => setEditingOrder(true)}
+                title="Assign Seniority Order Numbers (1, 2, 3...) for Senior → Junior sorting"
+              >
+                <ArrowUpDown size={13} /> Set Rank (1, 2, 3...)
+              </button>
+            )
+          )}
 
           <ModuleExcelTools
             moduleKey="employees"
@@ -204,6 +281,7 @@ export default function EmployeesListPage() {
                     />
                   </th>
                 )}
+                <th style={{ width: 68 }}>Rank #</th>
                 <th>Faculty ID</th>
                 <th>Employee Name</th>
                 <th>Designation</th>
@@ -226,6 +304,20 @@ export default function EmployeesListPage() {
                       />
                     </td>
                   )}
+                  <td>
+                    {editingOrder ? (
+                      <input
+                        type="number"
+                        min={1}
+                        value={rankDraft[e.id] ?? ""}
+                        onChange={(ev) => setRankDraft((p) => ({ ...p, [e.id]: ev.target.value }))}
+                        placeholder="1,2,3"
+                        style={{ width: 62, padding: "4px 6px" }}
+                      />
+                    ) : (
+                      <span className="badge">{e.seniority_order || "—"}</span>
+                    )}
+                  </td>
                   <td><strong>{e.faculty_id || e.employee_id}</strong></td>
                   <td>
                     <Link href={`/employees/${e.id}`} style={{ fontWeight: 600 }}>
@@ -261,7 +353,7 @@ export default function EmployeesListPage() {
               ))}
               {data.employees.length === 0 && (
                 <tr>
-                  <td colSpan={user?.is_admin ? 8 : 7}>No employees match the selected search or status.</td>
+                  <td colSpan={user?.is_admin ? 9 : 8}>No employees match the selected search or status.</td>
                 </tr>
               )}
             </tbody>

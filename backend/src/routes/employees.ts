@@ -10,6 +10,7 @@ import { getModuleRecycleItems, softDeleteEmployee } from "../services/recycleBi
 import { exportGenericExcelBuffer, generateReportDataset } from "../services/reports.js";
 import { logAudit } from "../utils/audit.js";
 import { requireAdmin, requireModuleAccess, verifyPasswordDjangoCompatible } from "../utils/auth.js";
+import { getDefaultEmployeeSort, normalizeEmployeeSort, resolveEmployeeOrderClause } from "../utils/employeeSort.js";
 import { maskSensitiveText, nowIso, todayIso } from "../utils/format.js";
 
 const router = Router();
@@ -71,28 +72,20 @@ function buildEmployeeFilter(query: Record<string, any>) {
   return { where, args };
 }
 
-function resolveEmployeeOrder(sortParam: unknown): string {
-  const sort = String(sortParam || "").trim();
-  const idExpr = "CASE WHEN COALESCE(faculty_id, '') != '' THEN faculty_id ELSE employee_id END";
-  if (sort === "junior_to_senior") {
-    return `ORDER BY CASE WHEN COALESCE(date_of_joining, '') = '' THEN 1 ELSE 0 END ASC, date_of_joining DESC, CAST(${idExpr} AS INTEGER) DESC, ${idExpr} DESC, full_name ASC`;
-  }
-  if (sort === "senior_to_junior") {
-    return `ORDER BY CASE WHEN COALESCE(date_of_joining, '') = '' THEN 1 ELSE 0 END ASC, date_of_joining ASC, CAST(${idExpr} AS INTEGER) ASC, ${idExpr} ASC, full_name ASC`;
-  }
-  if (sort === "id_asc") {
-    return `ORDER BY CAST(${idExpr} AS INTEGER) ASC, ${idExpr} ASC, full_name ASC`;
-  }
-  if (sort === "id_desc") {
-    return `ORDER BY CAST(${idExpr} AS INTEGER) DESC, ${idExpr} DESC, full_name ASC`;
-  }
-  return "ORDER BY full_name, employee_id";
-}
-
 router.get("/", requireModuleAccess("employees"), (req, res) => {
   const db = getDb();
+  if (req.query.persist === "1" && req.hrUser?.is_admin) {
+    const requestedSort = normalizeEmployeeSort(req.query.sort);
+    if (requestedSort) {
+      db.prepare("UPDATE hr_systemsetting SET default_employee_sort = ?, updated_at = ? WHERE id = 1").run(
+        requestedSort,
+        nowIso()
+      );
+    }
+  }
+  const activeSort = normalizeEmployeeSort(req.query.sort) || getDefaultEmployeeSort();
   const { where, args } = buildEmployeeFilter(req.query as Record<string, any>);
-  const orderBy = resolveEmployeeOrder(req.query.sort);
+  const orderBy = resolveEmployeeOrderClause(activeSort);
   const rows = (db.prepare(`SELECT * FROM hr_employee${where} ${orderBy}`).all(...args) as Array<Record<string, any>>).map((e) =>
     maskEmployeeForRole(e, req.hrUser!.is_admin)
   );
@@ -120,6 +113,7 @@ router.get("/", requireModuleAccess("employees"), (req, res) => {
     employees: rows,
     departments,
     designations,
+    active_sort: activeSort,
     summary: {
       total: totalCount,
       active: activeCount,
@@ -127,6 +121,40 @@ router.get("/", requireModuleAccess("employees"), (req, res) => {
     },
     deleted_items: getModuleRecycleItems("employees"),
   });
+});
+
+router.put("/sort-preference", requireAdmin, (req, res) => {
+  const db = getDb();
+  const sortMode = normalizeEmployeeSort(req.body?.sort);
+  if (!sortMode) {
+    res.status(400).json({ error: "Invalid sort option." });
+    return;
+  }
+  db.prepare("UPDATE hr_systemsetting SET default_employee_sort = ?, updated_at = ? WHERE id = 1").run(sortMode, nowIso());
+  logAudit(req.hrUser, "UPDATE", "SystemSetting", 1, `Updated default employee sort order to ${sortMode}`);
+  res.json({ ok: true, sort: sortMode });
+});
+
+router.put("/seniority-order", requireAdmin, (req, res) => {
+  const db = getDb();
+  const items = Array.isArray(req.body?.items) ? req.body.items : [];
+  const now = nowIso();
+  const stmt = db.prepare("UPDATE hr_employee SET seniority_order = ?, updated_at = ? WHERE id = ? AND is_deleted = 0");
+  let updated = 0;
+  db.transaction(() => {
+    for (const item of items) {
+      const empPk = Number(item?.id || 0);
+      if (!empPk) continue;
+      const rawRank = item?.seniority_order;
+      const rank = rawRank === "" || rawRank === null || rawRank === undefined ? null : Number(rawRank);
+      const safeRank = rank !== null && Number.isFinite(rank) && rank > 0 ? Math.round(rank) : null;
+      stmt.run(safeRank, now, empPk);
+      updated += 1;
+    }
+    db.prepare("UPDATE hr_systemsetting SET default_employee_sort = 'senior_to_junior', updated_at = ? WHERE id = 1").run(now);
+  })();
+  logAudit(req.hrUser, "UPDATE", "Employee", "", `Updated custom Seniority Order for ${updated} employee(s)`);
+  res.json({ ok: true, updated });
 });
 
 router.get("/export", requireModuleAccess("employees"), async (req, res) => {
@@ -172,6 +200,9 @@ router.get("/:id", requireModuleAccess("employees"), (req, res) => {
     ? db.prepare("SELECT * FROM hr_salaryrevision WHERE employee_id = ? ORDER BY effective_date DESC, id DESC").all(emp.id)
     : [];
   const resignedDetail = db.prepare("SELECT * FROM hr_resignedemployee WHERE employee_id = ?").get(emp.id) || null;
+  const designationHistory = db
+    .prepare("SELECT * FROM hr_designationhistory WHERE employee_id = ? ORDER BY effective_date DESC, id DESC")
+    .all(emp.id);
 
   res.json({
     employee: maskEmployeeForRole(emp, req.hrUser!.is_admin),
@@ -184,6 +215,7 @@ router.get("/:id", requireModuleAccess("employees"), (req, res) => {
     salary_detail: salaryDetail,
     salary_revisions: salaryRevisions,
     resigned_detail: resignedDetail,
+    designation_history: designationHistory,
   });
 });
 
@@ -238,12 +270,12 @@ router.post("/", requireAdmin, upload.single("photo_file"), (req, res) => {
         mobile_number, emergency_contact_number, personal_email, college_email, torii_email, address, linkedin_url, photo_filename,
         department, designation, date_of_joining, employment_type, working_location,
         previous_experience, total_experience, teaching_experience_years, industry_experience_years, research_experience_years, other_experience_years,
-        employee_status, reporting_manager,
+        employee_status, reporting_manager, seniority_order,
         ug_stream, ug_qualification, ug_university, ug_passing_year,
         pg_stream, pg_qualification, pg_university, pg_passing_year, additional_qualifications,
         pan_number, aadhaar_number, pf_nps_number, bank_account_details, bank_name, bank_branch, ifsc_code, salary_notes,
         is_archived, is_deleted, created_at, updated_at
-      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,0,?,?)`
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,0,?,?)`
     )
     .run(
       employeeId, body.faculty_id || "", fullName, body.title || "", body.first_name || "", body.last_name || "",
@@ -255,6 +287,7 @@ router.post("/", requireAdmin, upload.single("photo_file"), (req, res) => {
       body.working_location || "", body.previous_experience || "", body.total_experience || "",
       body.teaching_experience_years || "", body.industry_experience_years || "", body.research_experience_years || "", body.other_experience_years || "",
       body.employee_status || "Active", body.reporting_manager || "",
+      body.seniority_order !== undefined && body.seniority_order !== "" && Number(body.seniority_order) > 0 ? Math.round(Number(body.seniority_order)) : null,
       body.ug_stream || "", body.ug_qualification || "", body.ug_university || "", body.ug_passing_year || "",
       body.pg_stream || "", body.pg_qualification || "", body.pg_university || "", body.pg_passing_year || "", body.additional_qualifications || "",
       body.pan_number || "", body.aadhaar_number || "", body.pf_nps_number || "", body.bank_account_details || "",
@@ -283,40 +316,77 @@ router.put("/:id", requireAdmin, upload.single("photo_file"), (req, res) => {
   }
   const newPhoto = savePhotoIfPresent(req.file);
   const now = nowIso();
-  db.prepare(
-    `UPDATE hr_employee SET
-      employee_id=?, faculty_id=?, full_name=?, title=?, first_name=?, last_name=?, date_of_birth=?, gender=?,
-      father_name=?, religion=?, caste=?, category=?, marital_status=?,
-      mobile_number=?, emergency_contact_number=?, personal_email=?, college_email=?, torii_email=?, address=?, linkedin_url=?, photo_filename=?,
-      department=?, designation=?, date_of_joining=?, employment_type=?, working_location=?,
-      previous_experience=?, total_experience=?, teaching_experience_years=?, industry_experience_years=?, research_experience_years=?, other_experience_years=?,
-      employee_status=?, reporting_manager=?,
-      ug_stream=?, ug_qualification=?, ug_university=?, ug_passing_year=?,
-      pg_stream=?, pg_qualification=?, pg_university=?, pg_passing_year=?, additional_qualifications=?,
-      pan_number=?, aadhaar_number=?, pf_nps_number=?, bank_account_details=?, bank_name=?, bank_branch=?, ifsc_code=?, salary_notes=?,
-      updated_at=? WHERE id=?`
-  ).run(
-    employeeId, body.faculty_id ?? existing.faculty_id, fullName, body.title ?? existing.title ?? "", body.first_name ?? existing.first_name, body.last_name ?? existing.last_name,
-    body.date_of_birth !== undefined ? (body.date_of_birth || null) : existing.date_of_birth, body.gender ?? existing.gender,
-    body.father_name ?? existing.father_name ?? "", body.religion ?? existing.religion ?? "", body.caste ?? existing.caste ?? "", body.category ?? existing.category ?? "", body.marital_status ?? existing.marital_status,
-    body.mobile_number ?? existing.mobile_number, body.emergency_contact_number ?? existing.emergency_contact_number,
-    body.personal_email ?? existing.personal_email, body.college_email ?? existing.college_email, body.torii_email ?? existing.torii_email,
-    body.address ?? existing.address, body.linkedin_url ?? existing.linkedin_url ?? "", newPhoto || existing.photo_filename,
-    body.department ?? existing.department, body.designation ?? existing.designation,
-    body.date_of_joining !== undefined ? (body.date_of_joining || null) : existing.date_of_joining,
-    body.employment_type ?? existing.employment_type, body.working_location ?? existing.working_location,
-    body.previous_experience ?? existing.previous_experience, body.total_experience ?? existing.total_experience,
-    body.teaching_experience_years ?? existing.teaching_experience_years ?? "", body.industry_experience_years ?? existing.industry_experience_years ?? "",
-    body.research_experience_years ?? existing.research_experience_years ?? "", body.other_experience_years ?? existing.other_experience_years ?? "",
-    body.employee_status ?? existing.employee_status, body.reporting_manager ?? existing.reporting_manager,
-    body.ug_stream ?? existing.ug_stream ?? "", body.ug_qualification ?? existing.ug_qualification, body.ug_university ?? existing.ug_university, body.ug_passing_year ?? existing.ug_passing_year,
-    body.pg_stream ?? existing.pg_stream ?? "", body.pg_qualification ?? existing.pg_qualification, body.pg_university ?? existing.pg_university, body.pg_passing_year ?? existing.pg_passing_year,
-    body.additional_qualifications ?? existing.additional_qualifications,
-    body.pan_number ?? existing.pan_number, body.aadhaar_number ?? existing.aadhaar_number, body.pf_nps_number ?? existing.pf_nps_number,
-    body.bank_account_details ?? existing.bank_account_details, body.bank_name ?? existing.bank_name, body.bank_branch ?? existing.bank_branch,
-    body.ifsc_code ?? existing.ifsc_code, body.salary_notes ?? existing.salary_notes, now, empId
+  const oldDesignation = String(existing.designation || "").trim();
+  const newDesignation = String(body.designation ?? existing.designation ?? "").trim();
+  const rawRank = body.seniority_order !== undefined ? body.seniority_order : existing.seniority_order;
+  const seniorityOrder =
+    rawRank === "" || rawRank === null || rawRank === undefined
+      ? null
+      : Number.isFinite(Number(rawRank)) && Number(rawRank) > 0
+      ? Math.round(Number(rawRank))
+      : null;
+
+  db.transaction(() => {
+    db.prepare(
+      `UPDATE hr_employee SET
+        employee_id=?, faculty_id=?, full_name=?, title=?, first_name=?, last_name=?, date_of_birth=?, gender=?,
+        father_name=?, religion=?, caste=?, category=?, marital_status=?,
+        mobile_number=?, emergency_contact_number=?, personal_email=?, college_email=?, torii_email=?, address=?, linkedin_url=?, photo_filename=?,
+        department=?, designation=?, date_of_joining=?, employment_type=?, working_location=?,
+        previous_experience=?, total_experience=?, teaching_experience_years=?, industry_experience_years=?, research_experience_years=?, other_experience_years=?,
+        employee_status=?, reporting_manager=?, seniority_order=?,
+        ug_stream=?, ug_qualification=?, ug_university=?, ug_passing_year=?,
+        pg_stream=?, pg_qualification=?, pg_university=?, pg_passing_year=?, additional_qualifications=?,
+        pan_number=?, aadhaar_number=?, pf_nps_number=?, bank_account_details=?, bank_name=?, bank_branch=?, ifsc_code=?, salary_notes=?,
+        updated_at=? WHERE id=?`
+    ).run(
+      employeeId, body.faculty_id ?? existing.faculty_id, fullName, body.title ?? existing.title ?? "", body.first_name ?? existing.first_name, body.last_name ?? existing.last_name,
+      body.date_of_birth !== undefined ? (body.date_of_birth || null) : existing.date_of_birth, body.gender ?? existing.gender,
+      body.father_name ?? existing.father_name ?? "", body.religion ?? existing.religion ?? "", body.caste ?? existing.caste ?? "", body.category ?? existing.category ?? "", body.marital_status ?? existing.marital_status,
+      body.mobile_number ?? existing.mobile_number, body.emergency_contact_number ?? existing.emergency_contact_number,
+      body.personal_email ?? existing.personal_email, body.college_email ?? existing.college_email, body.torii_email ?? existing.torii_email,
+      body.address ?? existing.address, body.linkedin_url ?? existing.linkedin_url ?? "", newPhoto || existing.photo_filename,
+      body.department ?? existing.department, newDesignation,
+      body.date_of_joining !== undefined ? (body.date_of_joining || null) : existing.date_of_joining,
+      body.employment_type ?? existing.employment_type, body.working_location ?? existing.working_location,
+      body.previous_experience ?? existing.previous_experience, body.total_experience ?? existing.total_experience,
+      body.teaching_experience_years ?? existing.teaching_experience_years ?? "", body.industry_experience_years ?? existing.industry_experience_years ?? "",
+      body.research_experience_years ?? existing.research_experience_years ?? "", body.other_experience_years ?? existing.other_experience_years ?? "",
+      body.employee_status ?? existing.employee_status, body.reporting_manager ?? existing.reporting_manager, seniorityOrder,
+      body.ug_stream ?? existing.ug_stream ?? "", body.ug_qualification ?? existing.ug_qualification, body.ug_university ?? existing.ug_university, body.ug_passing_year ?? existing.ug_passing_year,
+      body.pg_stream ?? existing.pg_stream ?? "", body.pg_qualification ?? existing.pg_qualification, body.pg_university ?? existing.pg_university, body.pg_passing_year ?? existing.pg_passing_year,
+      body.additional_qualifications ?? existing.additional_qualifications,
+      body.pan_number ?? existing.pan_number, body.aadhaar_number ?? existing.aadhaar_number, body.pf_nps_number ?? existing.pf_nps_number,
+      body.bank_account_details ?? existing.bank_account_details, body.bank_name ?? existing.bank_name, body.bank_branch ?? existing.bank_branch,
+      body.ifsc_code ?? existing.ifsc_code, body.salary_notes ?? existing.salary_notes, now, empId
+    );
+
+    if (newDesignation !== oldDesignation) {
+      db.prepare(
+        `INSERT INTO hr_designationhistory (employee_id, previous_designation, new_designation, effective_date, reason, changed_by_id, changed_by_name, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        empId,
+        oldDesignation,
+        newDesignation,
+        String(body.designation_effective_date || todayIso()),
+        String(body.designation_change_reason || "Designation updated by HR"),
+        req.hrUser?.id ?? null,
+        req.hrUser?.username || "",
+        now
+      );
+    }
+  })();
+
+  logAudit(
+    req.hrUser,
+    "UPDATE",
+    "Employee",
+    employeeId,
+    newDesignation !== oldDesignation
+      ? `Updated ${employeeId} - ${fullName} (Designation: '${oldDesignation || "—"}' → '${newDesignation || "—"}')`
+      : `Updated employee ${employeeId} - ${fullName}`
   );
-  logAudit(req.hrUser, "UPDATE", "Employee", employeeId, `Updated employee ${employeeId} - ${fullName}`);
   res.json({ ok: true, id: empId });
 });
 

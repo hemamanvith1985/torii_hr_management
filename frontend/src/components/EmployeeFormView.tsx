@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
+import { ConfirmActionModal } from "@/components/Modal";
 import { apiFetch } from "@/lib/api";
 
 const INITIAL: Record<string, string> = {
@@ -12,7 +13,7 @@ const INITIAL: Record<string, string> = {
   mobile_number: "", emergency_contact_number: "", college_email: "", personal_email: "", torii_email: "",
   address: "", linkedin_url: "",
   department: "", designation: "", date_of_joining: "", employment_type: "", working_location: "",
-  employee_status: "Active", reporting_manager: "",
+  employee_status: "Active", reporting_manager: "", seniority_order: "",
   previous_experience: "", total_experience: "", teaching_experience_years: "", industry_experience_years: "",
   research_experience_years: "", other_experience_years: "",
   ug_stream: "", ug_qualification: "", ug_university: "", ug_passing_year: "",
@@ -27,6 +28,10 @@ export function EmployeeFormView({ mode, empId }: { mode: "Add" | "Edit"; empId?
   const router = useRouter();
   const [tab, setTab] = useState<FormTab>("personal");
   const [form, setForm] = useState<Record<string, string>>(INITIAL);
+  const [originalDesignation, setOriginalDesignation] = useState("");
+  const [desigReason, setDesigReason] = useState("");
+  const [desigEffDate, setDesigEffDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [confirmDesig, setConfirmDesig] = useState(false);
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -37,9 +42,10 @@ export function EmployeeFormView({ mode, empId }: { mode: "Add" | "Edit"; empId?
         const emp = res.employee || {};
         const next: Record<string, string> = {};
         Object.keys(INITIAL).forEach((k) => {
-          next[k] = emp[k] ?? "";
+          next[k] = emp[k] === null || emp[k] === undefined ? "" : String(emp[k]);
         });
         setForm(next);
+        setOriginalDesignation(String(emp.designation || ""));
       });
     }
   }, [mode, empId]);
@@ -47,13 +53,18 @@ export function EmployeeFormView({ mode, empId }: { mode: "Add" | "Edit"; empId?
   const set = (key: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
     setForm((prev) => ({ ...prev, [key]: e.target.value }));
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const designationChanged = mode === "Edit" && form.designation.trim() !== originalDesignation.trim();
+
+  const submitForm = async () => {
     setError("");
     setSaving(true);
     try {
       const fd = new FormData();
       Object.entries(form).forEach(([k, v]) => fd.append(k, v));
+      if (designationChanged) {
+        fd.append("designation_change_reason", desigReason || "Designation updated by HR");
+        fd.append("designation_effective_date", desigEffDate);
+      }
       if (photoFile) fd.append("photo_file", photoFile);
 
       if (mode === "Add") {
@@ -68,6 +79,15 @@ export function EmployeeFormView({ mode, empId }: { mode: "Add" | "Edit"; empId?
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (designationChanged) {
+      setConfirmDesig(true);
+      return;
+    }
+    await submitForm();
   };
 
   const tabs: Array<{ key: FormTab; label: string }> = [
@@ -164,6 +184,24 @@ export function EmployeeFormView({ mode, empId }: { mode: "Add" | "Edit"; empId?
               </div>
               <div className="form-group"><label>Working Location</label><input value={form.working_location} onChange={set("working_location")} /></div>
               <div className="form-group"><label>Reporting Manager</label><input value={form.reporting_manager} onChange={set("reporting_manager")} /></div>
+              <div className="form-group"><label>Seniority Rank (1 = Senior)</label><input type="number" min={1} value={form.seniority_order} onChange={set("seniority_order")} placeholder="e.g. 1, 2, 3..." /></div>
+
+              {designationChanged && (
+                <div className="alert alert-info" style={{ gridColumn: "1 / -1", marginTop: 6 }}>
+                  <strong>Designation Change Confirmation:</strong>{" "}
+                  <code>{originalDesignation || "—"}</code> &rarr; <code>{form.designation || "—"}</code>
+                  <div className="form-grid" style={{ marginTop: 10 }}>
+                    <div className="form-group">
+                      <label>Effective Date</label>
+                      <input type="date" value={desigEffDate} onChange={(e) => setDesigEffDate(e.target.value)} />
+                    </div>
+                    <div className="form-group">
+                      <label>Reason / Promotion Notes</label>
+                      <input value={desigReason} onChange={(e) => setDesigReason(e.target.value)} placeholder="e.g. Promotion or role update" />
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -225,6 +263,19 @@ export function EmployeeFormView({ mode, empId }: { mode: "Add" | "Edit"; empId?
           </div>
         </div>
       </form>
+
+      <ConfirmActionModal
+        open={confirmDesig}
+        title="Confirm Designation Change"
+        message={`Change designation from '${originalDesignation || "—"}' to '${form.designation || "—"}'? A designation history entry will be recorded.`}
+        confirmLabel="Confirm & Update Designation"
+        confirmClass="btn-primary"
+        onConfirm={() => {
+          setConfirmDesig(false);
+          void submitForm();
+        }}
+        onCancel={() => setConfirmDesig(false)}
+      />
     </AppShell>
   );
 }

@@ -6,6 +6,7 @@ import { getModuleRecycleItems, softDeleteCompOff, softDeleteLop } from "../serv
 import { exportGenericExcelBuffer, exportGenericPdfBuffer, generateReportDataset } from "../services/reports.js";
 import { logAudit, logRecordCorrection } from "../utils/audit.js";
 import { requireAdmin, requireModuleAccess } from "../utils/auth.js";
+import { resolveEmployeeOrderClause } from "../utils/employeeSort.js";
 import { nowIso, parseIsoDate, round2, toIsoDate, todayIso } from "../utils/format.js";
 
 const router = Router();
@@ -46,7 +47,7 @@ router.get("/comp-off", requireModuleAccess("comp_off"), (req, res) => {
     empSql += " AND (full_name LIKE ? OR employee_id LIKE ?)";
     empArgs.push(`%${empFilter}%`, `%${empFilter}%`);
   }
-  empSql += " ORDER BY full_name";
+  empSql += ` ${resolveEmployeeOrderClause()}`;
   const emps = db.prepare(empSql).all(...empArgs) as Array<Record<string, any>>;
 
   const summaries = emps
@@ -57,7 +58,7 @@ router.get("/comp-off", requireModuleAccess("comp_off"), (req, res) => {
     records,
     summaries,
     comp_off_expiry_days: Number(sys?.comp_off_expiry_days ?? 90),
-    employees: db.prepare("SELECT id, employee_id, full_name FROM hr_employee WHERE is_deleted = 0 AND is_archived = 0 ORDER BY full_name").all(),
+    employees: db.prepare(`SELECT id, employee_id, full_name FROM hr_employee WHERE is_deleted = 0 AND is_archived = 0 ${resolveEmployeeOrderClause()}`).all(),
     deleted_items: getModuleRecycleItems("comp_off"),
   });
 });
@@ -221,7 +222,7 @@ router.get("/lop", requireModuleAccess("lop"), async (req, res) => {
     .all(...args);
 
   const emps = db
-    .prepare("SELECT id, employee_id, full_name FROM hr_employee WHERE is_deleted = 0 AND is_archived = 0 ORDER BY full_name")
+    .prepare(`SELECT id, employee_id, full_name FROM hr_employee WHERE is_deleted = 0 AND is_archived = 0 ${resolveEmployeeOrderClause()}`)
     .all() as Array<Record<string, any>>;
 
   const summaryRows: Array<any> = [];

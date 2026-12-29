@@ -788,6 +788,7 @@ function purgeEmployeeLinkedData(empId: number) {
   db.prepare("DELETE FROM hr_employeedocument WHERE employee_id = ?").run(empId);
   db.prepare("DELETE FROM hr_salaryrevision WHERE employee_id = ?").run(empId);
   db.prepare("DELETE FROM hr_salarydetail WHERE employee_id = ?").run(empId);
+  db.prepare("DELETE FROM hr_designationhistory WHERE employee_id = ?").run(empId);
   db.prepare("UPDATE hr_monthlyhrstatementrow SET employee_id = NULL WHERE employee_id = ?").run(empId);
   db.prepare("UPDATE hr_recordcorrection SET employee_id = NULL WHERE employee_id = ?").run(empId);
 }

@@ -565,6 +565,52 @@ test("Django pbkdf2_sha256 compatibility & end-to-end HRMS workflows", async () 
       ["0007", "0091", "0092", "0023"]
     );
 
+    // Custom Seniority Rank (1, 2, 3...) + Persistent Sort propagates to Attendance & Reports + Designation Change History
+    const rankRes = await reqWithCookie(
+      baseUrl,
+      "/api/employees/seniority-order",
+      {
+        method: "PUT",
+        body: JSON.stringify({
+          items: [
+            { id: emp1.json.id, seniority_order: 1 },
+            { id: upOne.id, seniority_order: 2 },
+          ],
+        }),
+      },
+      cookie
+    );
+    assert.equal(rankRes.status, 200);
+
+    const attSorted = await reqWithCookie(baseUrl, "/api/attendance?date=2026-05-18", {}, cookie);
+    assert.equal(attSorted.status, 200);
+    assert.equal(attSorted.json.rows[0].employee_id, "0023");
+    assert.equal(attSorted.json.rows[1].employee_id, "0091");
+
+    const monthlySorted = await reqWithCookie(baseUrl, "/api/reports/monthly?year=2026&month=5", {}, cookie);
+    assert.equal(monthlySorted.status, 200);
+    assert.equal(monthlySorted.json.rows[0].employee_id, "0023");
+
+    // Designation Change Confirmation & Revision History
+    const desigUp = await reqWithCookie(
+      baseUrl,
+      `/api/employees/${emp1.json.id}`,
+      {
+        method: "PUT",
+        body: JSON.stringify({
+          designation: "Senior Trainer",
+          designation_change_reason: "Promoted to Senior Trainer",
+          designation_effective_date: "2026-06-01",
+        }),
+      },
+      cookie
+    );
+    assert.equal(desigUp.status, 200);
+    const profRes = await reqWithCookie(baseUrl, `/api/employees/${emp1.json.id}`, {}, cookie);
+    assert.equal(profRes.json.designation_history.length, 1);
+    assert.equal(profRes.json.designation_history[0].previous_designation, "Trainer");
+    assert.equal(profRes.json.designation_history[0].new_designation, "Senior Trainer");
+
     // Bulk delete security check: blocked without Admin password (403), succeeds with valid password + creates Safety backup
     const blockedEmpBulk = await reqWithCookie(
       baseUrl,

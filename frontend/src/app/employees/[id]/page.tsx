@@ -205,6 +205,31 @@ export default function EmployeeDetailPage() {
             <div className="torii-view-item"><div className="torii-view-label">Status</div><div className="torii-view-val">{emp.employee_status}</div></div>
             <div className="torii-view-item"><div className="torii-view-label">Employment Type / Location</div><div className="torii-view-val">{emp.employment_type || "—"} / {emp.working_location || "—"}</div></div>
             <div className="torii-view-item"><div className="torii-view-label">Reporting Manager</div><div className="torii-view-val">{emp.reporting_manager || "—"}</div></div>
+            <div className="torii-view-item"><div className="torii-view-label">Seniority Rank</div><div className="torii-view-val">{emp.seniority_order || "—"}</div></div>
+
+            {(data.designation_history || []).length > 0 && (
+              <div style={{ gridColumn: "1 / -1", marginTop: 12 }}>
+                <h3 style={{ fontSize: 13.5, marginBottom: 8 }}>Designation / Promotion History</h3>
+                <div className="table-responsive">
+                  <table>
+                    <thead>
+                      <tr><th>Effective Date</th><th>Previous Designation</th><th>New Designation</th><th>Reason</th><th>Updated By</th></tr>
+                    </thead>
+                    <tbody>
+                      {(data.designation_history || []).map((dh: any) => (
+                        <tr key={dh.id}>
+                          <td style={{ whiteSpace: "nowrap" }}>{fmtDate(dh.effective_date)}</td>
+                          <td>{dh.previous_designation || "—"}</td>
+                          <td><strong>{dh.new_designation || "—"}</strong></td>
+                          <td>{dh.reason || "—"}</td>
+                          <td>{dh.changed_by_name || "HR"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
           </div>
         )}
 

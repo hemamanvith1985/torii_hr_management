@@ -10,6 +10,7 @@ import { refreshSavedMonthlyStatementIfAny } from "../services/monthlyStatement.
 import { getModuleRecycleItems, softDeleteAttendance } from "../services/recycleBin.js";
 import { logAudit, logRecordCorrection } from "../utils/audit.js";
 import { requireAdmin, requireModuleAccess } from "../utils/auth.js";
+import { resolveEmployeeOrderClause } from "../utils/employeeSort.js";
 import { nowIso, todayIso } from "../utils/format.js";
 
 const router = Router();
@@ -46,7 +47,7 @@ router.get("/", requireModuleAccess("attendance"), (req, res) => {
     sql += " AND (full_name LIKE ? OR employee_id LIKE ? OR department LIKE ? OR designation LIKE ?)";
     args.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
   }
-  sql += " ORDER BY full_name, employee_id";
+  sql += ` ${resolveEmployeeOrderClause()}`;
   const emps = db.prepare(sql).all(...args) as Array<Record<string, any>>;
 
   const attRows = db.prepare("SELECT * FROM hr_dailyattendance WHERE date = ?").all(selectedDate) as Array<Record<string, any>>;
@@ -158,7 +159,7 @@ router.get("/calendar", requireModuleAccess("attendance"), (req, res) => {
     .prepare(
       `SELECT e.id, e.employee_id, e.full_name, e.department, e.date_of_joining, e.employee_status, r.last_working_date
        FROM hr_employee e LEFT JOIN hr_resignedemployee r ON r.employee_id = e.id
-       WHERE e.is_deleted = 0 AND e.is_archived = 0 ORDER BY e.full_name`
+       WHERE e.is_deleted = 0 AND e.is_archived = 0 ${resolveEmployeeOrderClause(undefined, "e")}`
     )
     .all() as Array<Record<string, any>>;
 
