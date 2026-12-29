@@ -550,13 +550,37 @@ test("Django pbkdf2_sha256 compatibility & end-to-end HRMS workflows", async () 
     assert.equal(singleSheetPdf.subarray(0, 4).toString("utf-8"), "%PDF");
     assert.equal(allSheetsPdf.subarray(0, 4).toString("utf-8"), "%PDF");
 
+    // Junior -> Senior sorting & Employee Directory Bulk Delete check (2026-01-01 -> 2025-03-15 -> 2025-01-01 -> 2024-01-01)
+    const j2s = await reqWithCookie(baseUrl, "/api/employees?sort=junior_to_senior", {}, cookie);
+    assert.equal(j2s.status, 200);
+    assert.deepEqual(
+      j2s.json.employees.map((e: any) => e.employee_id),
+      ["0023", "0092", "0091", "0007"]
+    );
+
+    const s2j = await reqWithCookie(baseUrl, "/api/employees?sort=senior_to_junior", {}, cookie);
+    assert.equal(s2j.status, 200);
+    assert.deepEqual(
+      s2j.json.employees.map((e: any) => e.employee_id),
+      ["0007", "0091", "0092", "0023"]
+    );
+
     // Bulk Recycle Bin Delete All / Select All check (cascade deletes employee with linked attendance/leaves safely)
-    const delEmpRes = await reqWithCookie(baseUrl, `/api/employees/${emp1.json.id}`, { method: "DELETE" }, cookie);
-    assert.equal(delEmpRes.status, 200);
+    const delAllEmp = await reqWithCookie(
+      baseUrl,
+      "/api/employees/bulk-delete",
+      { method: "POST", body: JSON.stringify({ ids: [emp1.json.id] }) },
+      cookie
+    );
+    assert.equal(delAllEmp.status, 200);
+    assert.equal(delAllEmp.json.deleted, 1);
+
+    const binList = await reqWithCookie(baseUrl, "/api/settings/recycle-bin?module=employees", {}, cookie);
+    const binItem = binList.json.items.find((it: any) => String(it.object_pk) === String(emp1.json.id));
     const bulkDelRes = await reqWithCookie(
       baseUrl,
       "/api/settings/recycle-bin/bulk-delete",
-      { method: "POST", body: JSON.stringify({ ids: [delEmpRes.json.recycle_bin_id], force: true }) },
+      { method: "POST", body: JSON.stringify({ ids: [binItem.id], force: true }) },
       cookie
     );
     assert.equal(bulkDelRes.status, 200);

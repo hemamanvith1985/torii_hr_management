@@ -142,6 +142,7 @@ export default function EmployeeInformationSheetPage() {
   const { user, refreshAuth } = useAuth();
   const [employees, setEmployees] = useState<any[]>([]);
   const [q, setQ] = useState("");
+  const [sort, setSort] = useState("name_asc");
   const [selectedId, setSelectedId] = useState<number>(0);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<Record<string, string>>({});
@@ -154,6 +155,7 @@ export default function EmployeeInformationSheetPage() {
   const load = useCallback(async () => {
     const params = new URLSearchParams();
     if (q) params.set("q", q);
+    if (sort) params.set("sort", sort);
     const res = await apiFetch<{ employees: any[] }>(`/api/employees?${params.toString()}`);
     const list = res.employees || [];
     setEmployees(list);
@@ -161,7 +163,7 @@ export default function EmployeeInformationSheetPage() {
       if (prev && list.some((e) => e.id === prev)) return prev;
       return list[0]?.id || 0;
     });
-  }, [q]);
+  }, [q, sort]);
 
   useEffect(() => {
     if (user) {
@@ -311,6 +313,19 @@ export default function EmployeeInformationSheetPage() {
         </div>
 
         <div className="dir-actions" style={{ flexWrap: "wrap" }}>
+          <select
+            aria-label="Sort Employees"
+            value={sort}
+            onChange={(e) => setSort(e.target.value)}
+            style={{ padding: "6px 10px", minWidth: 175 }}
+          >
+            <option value="name_asc">Sort: Name (A → Z)</option>
+            <option value="junior_to_senior">Sort: Junior → Senior</option>
+            <option value="senior_to_junior">Sort: Senior → Junior</option>
+            <option value="id_asc">Sort: ID (Low → High)</option>
+            <option value="id_desc">Sort: ID (High → Low)</option>
+          </select>
+
           <select
             aria-label="Select Employee"
             value={selectedId || ""}

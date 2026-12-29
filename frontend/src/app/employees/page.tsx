@@ -20,17 +20,26 @@ export default function EmployeesListPage() {
   });
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
+  const [sort, setSort] = useState("name_asc");
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [msg, setMsg] = useState<{ type: "success" | "danger" | "warning"; text: string } | null>(null);
-  const [confirmDel, setConfirmDel] = useState<{ open: boolean; id: number; name: string }>({ open: false, id: 0, name: "" });
+  const [confirmDel, setConfirmDel] = useState<{
+    open: boolean;
+    mode: "single" | "selected" | "all";
+    id: number;
+    name: string;
+  }>({ open: false, mode: "single", id: 0, name: "" });
   const [uploadOpen, setUploadOpen] = useState(false);
 
   const load = useCallback(async () => {
     const params = new URLSearchParams();
     if (q) params.set("q", q);
     if (status) params.set("status", status);
+    if (sort) params.set("sort", sort);
     const res = await apiFetch(`/api/employees?${params.toString()}`);
     setData(res);
-  }, [q, status]);
+    setSelectedIds([]);
+  }, [q, status, sort]);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -44,11 +53,25 @@ export default function EmployeesListPage() {
   }, [user, load]);
 
   const handleDelete = async () => {
-    const { id } = confirmDel;
-    setConfirmDel({ open: false, id: 0, name: "" });
+    const { mode, id } = confirmDel;
+    setConfirmDel({ open: false, mode: "single", id: 0, name: "" });
     try {
-      await apiFetch(`/api/employees/${id}`, { method: "DELETE" });
-      setMsg({ type: "success", text: "Employee moved to Backup & Restore (Recycle Bin). Historical data preserved." });
+      if (mode === "single") {
+        await apiFetch(`/api/employees/${id}`, { method: "DELETE" });
+        setMsg({ type: "success", text: "Employee moved to Backup & Restore (Recycle Bin). Historical data preserved." });
+      } else if (mode === "selected") {
+        const res = await apiFetch<{ deleted: number }>("/api/employees/bulk-delete", {
+          method: "POST",
+          body: JSON.stringify({ ids: selectedIds }),
+        });
+        setMsg({ type: "success", text: `Moved ${res.deleted} selected employee(s) to Backup & Restore (Recycle Bin). Historical data preserved.` });
+      } else {
+        const res = await apiFetch<{ deleted: number }>("/api/employees/bulk-delete", {
+          method: "POST",
+          body: JSON.stringify({ delete_all: true, q, status }),
+        });
+        setMsg({ type: "success", text: `Moved ${res.deleted} employee(s) to Backup & Restore (Recycle Bin). Historical data preserved.` });
+      }
       await refreshAuth();
       await load();
     } catch (err: any) {
@@ -57,6 +80,10 @@ export default function EmployeesListPage() {
   };
 
   const summary = data.summary || { total: data.employees.length, active: 0, resigned: 0 };
+  const allSelected = data.employees.length > 0 && selectedIds.length === data.employees.length;
+  const toggleAll = () => setSelectedIds(allSelected ? [] : data.employees.map((e: any) => e.id));
+  const toggleOne = (id: number) =>
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
   return (
     <AppShell pageTitle="Employees">
@@ -115,6 +142,19 @@ export default function EmployeesListPage() {
             </button>
           </div>
 
+          <select
+            aria-label="Sort Employees"
+            value={sort}
+            onChange={(e) => setSort(e.target.value)}
+            style={{ padding: "6px 10px", minWidth: 185 }}
+          >
+            <option value="name_asc">Sort: Name (A → Z)</option>
+            <option value="junior_to_senior">Sort: Junior → Senior</option>
+            <option value="senior_to_junior">Sort: Senior → Junior</option>
+            <option value="id_asc">Sort: ID (Low → High)</option>
+            <option value="id_desc">Sort: ID (High → Low)</option>
+          </select>
+
           <ModuleExcelTools
             moduleKey="employees"
             exportQuery={`q=${encodeURIComponent(q)}`}
@@ -122,9 +162,43 @@ export default function EmployeesListPage() {
           />
 
           {user?.is_admin && (
-            <Link href="/employees/add" className="btn btn-primary btn-sm">
-              <Plus size={14} /> Add Employee
-            </Link>
+            <>
+              {selectedIds.length > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-danger btn-sm"
+                  onClick={() =>
+                    setConfirmDel({
+                      open: true,
+                      mode: "selected",
+                      id: 0,
+                      name: `${selectedIds.length} selected employee(s)`,
+                    })
+                  }
+                >
+                  <Trash2 size={14} /> Delete Selected ({selectedIds.length})
+                </button>
+              )}
+              {data.employees.length > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-danger btn-sm"
+                  onClick={() =>
+                    setConfirmDel({
+                      open: true,
+                      mode: "all",
+                      id: 0,
+                      name: `all ${data.employees.length} shown employee(s)`,
+                    })
+                  }
+                >
+                  <Trash2 size={14} /> Delete All
+                </button>
+              )}
+              <Link href="/employees/add" className="btn btn-primary btn-sm">
+                <Plus size={14} /> Add Employee
+              </Link>
+            </>
           )}
         </div>
       </div>
@@ -138,6 +212,17 @@ export default function EmployeesListPage() {
           <table>
             <thead>
               <tr>
+                {user?.is_admin && (
+                  <th style={{ width: 38, textAlign: "center" }}>
+                    <input
+                      type="checkbox"
+                      checked={allSelected}
+                      onChange={toggleAll}
+                      disabled={data.employees.length === 0}
+                      aria-label="Select All Employees"
+                    />
+                  </th>
+                )}
                 <th>Faculty ID</th>
                 <th>Employee Name</th>
                 <th>Designation</th>
@@ -150,6 +235,16 @@ export default function EmployeesListPage() {
             <tbody>
               {data.employees.map((e: any) => (
                 <tr key={e.id}>
+                  {user?.is_admin && (
+                    <td style={{ textAlign: "center" }}>
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.includes(e.id)}
+                        onChange={() => toggleOne(e.id)}
+                        aria-label={`Select ${e.full_name}`}
+                      />
+                    </td>
+                  )}
                   <td><strong>{e.faculty_id || e.employee_id}</strong></td>
                   <td>
                     <Link href={`/employees/${e.id}`} style={{ fontWeight: 600 }}>
@@ -174,7 +269,7 @@ export default function EmployeesListPage() {
                           <Link href={`/employees/${e.id}/edit`} className="btn btn-outline btn-icon" title="Edit Employee" aria-label={`Edit ${e.full_name}`}>
                             <Pencil size={14} />
                           </Link>
-                          <button type="button" className="btn btn-danger btn-icon" title="Delete Employee" aria-label={`Delete ${e.full_name}`} onClick={() => setConfirmDel({ open: true, id: e.id, name: `${e.employee_id} - ${e.full_name}` })}>
+                          <button type="button" className="btn btn-danger btn-icon" title="Delete Employee" aria-label={`Delete ${e.full_name}`} onClick={() => setConfirmDel({ open: true, mode: "single", id: e.id, name: `${e.employee_id} - ${e.full_name}` })}>
                             <Trash2 size={14} />
                           </button>
                         </>
@@ -185,7 +280,7 @@ export default function EmployeesListPage() {
               ))}
               {data.employees.length === 0 && (
                 <tr>
-                  <td colSpan={7}>No employees match the selected search or status.</td>
+                  <td colSpan={user?.is_admin ? 8 : 7}>No employees match the selected search or status.</td>
                 </tr>
               )}
             </tbody>
@@ -195,11 +290,11 @@ export default function EmployeesListPage() {
 
       <ConfirmActionModal
         open={confirmDel.open}
-        title="Delete Employee"
-        message={`Move employee '${confirmDel.name}' to Recycle Bin?`}
+        title={confirmDel.mode === "all" ? "Delete All Employees" : confirmDel.mode === "selected" ? "Delete Selected Employees" : "Delete Employee"}
+        message={`Move ${confirmDel.name} to Backup & Restore (Recycle Bin)? Historical attendance and leave records will remain preserved.`}
         confirmLabel="Move to Recycle Bin"
         onConfirm={() => void handleDelete()}
-        onCancel={() => setConfirmDel({ open: false, id: 0, name: "" })}
+        onCancel={() => setConfirmDel({ open: false, mode: "single", id: 0, name: "" })}
       />
 
       <EmployeeExcelImportModal

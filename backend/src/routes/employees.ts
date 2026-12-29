@@ -41,35 +41,58 @@ function maskEmployeeForRole(emp: Record<string, any>, isAdmin: boolean) {
   return clone;
 }
 
-router.get("/", requireModuleAccess("employees"), (req, res) => {
-  const db = getDb();
-  const q = String(req.query.q || "").trim();
-  const dept = String(req.query.department || "").trim();
-  const desig = String(req.query.designation || "").trim();
-  const status = String(req.query.status || "").trim();
-  const showArchived = req.query.archived === "1" ? 1 : 0;
+function buildEmployeeFilter(query: Record<string, any>) {
+  const q = String(query.q || "").trim();
+  const dept = String(query.department || "").trim();
+  const desig = String(query.designation || "").trim();
+  const status = String(query.status || "").trim();
+  const showArchived = query.archived === "1" ? 1 : 0;
 
-  let sql = "SELECT * FROM hr_employee WHERE is_deleted = 0 AND is_archived = ?";
+  let where = " WHERE is_deleted = 0 AND is_archived = ?";
   const args: any[] = [showArchived];
   if (q) {
-    sql += " AND (employee_id LIKE ? OR faculty_id LIKE ? OR full_name LIKE ? OR department LIKE ? OR designation LIKE ? OR torii_email LIKE ? OR mobile_number LIKE ?)";
+    where += " AND (employee_id LIKE ? OR faculty_id LIKE ? OR full_name LIKE ? OR department LIKE ? OR designation LIKE ? OR torii_email LIKE ? OR mobile_number LIKE ?)";
     const pat = `%${q}%`;
     args.push(pat, pat, pat, pat, pat, pat, pat);
   }
   if (dept) {
-    sql += " AND lower(department) = lower(?)";
+    where += " AND lower(department) = lower(?)";
     args.push(dept);
   }
   if (desig) {
-    sql += " AND lower(designation) = lower(?)";
+    where += " AND lower(designation) = lower(?)";
     args.push(desig);
   }
   if (status) {
-    sql += " AND employee_status = ?";
+    where += " AND employee_status = ?";
     args.push(status);
   }
-  sql += " ORDER BY full_name, employee_id";
-  const rows = (db.prepare(sql).all(...args) as Array<Record<string, any>>).map((e) =>
+  return { where, args };
+}
+
+function resolveEmployeeOrder(sortParam: unknown): string {
+  const sort = String(sortParam || "").trim();
+  const idExpr = "CASE WHEN COALESCE(faculty_id, '') != '' THEN faculty_id ELSE employee_id END";
+  if (sort === "junior_to_senior") {
+    return `ORDER BY CASE WHEN COALESCE(date_of_joining, '') = '' THEN 1 ELSE 0 END ASC, date_of_joining DESC, CAST(${idExpr} AS INTEGER) DESC, ${idExpr} DESC, full_name ASC`;
+  }
+  if (sort === "senior_to_junior") {
+    return `ORDER BY CASE WHEN COALESCE(date_of_joining, '') = '' THEN 1 ELSE 0 END ASC, date_of_joining ASC, CAST(${idExpr} AS INTEGER) ASC, ${idExpr} ASC, full_name ASC`;
+  }
+  if (sort === "id_asc") {
+    return `ORDER BY CAST(${idExpr} AS INTEGER) ASC, ${idExpr} ASC, full_name ASC`;
+  }
+  if (sort === "id_desc") {
+    return `ORDER BY CAST(${idExpr} AS INTEGER) DESC, ${idExpr} DESC, full_name ASC`;
+  }
+  return "ORDER BY full_name, employee_id";
+}
+
+router.get("/", requireModuleAccess("employees"), (req, res) => {
+  const db = getDb();
+  const { where, args } = buildEmployeeFilter(req.query as Record<string, any>);
+  const orderBy = resolveEmployeeOrder(req.query.sort);
+  const rows = (db.prepare(`SELECT * FROM hr_employee${where} ${orderBy}`).all(...args) as Array<Record<string, any>>).map((e) =>
     maskEmployeeForRole(e, req.hrUser!.is_admin)
   );
 
@@ -314,6 +337,38 @@ router.post("/:id/archive", requireAdmin, (req, res) => {
   );
   logAudit(req.hrUser, "ARCHIVE", "Employee", emp.employee_id, `${nextArchived ? "Archived" : "Unarchived"} ${emp.employee_id} - ${emp.full_name}`);
   res.json({ ok: true, is_archived: Boolean(nextArchived) });
+});
+
+router.post("/bulk-delete", requireAdmin, (req, res) => {
+  const db = getDb();
+  const b = req.body || {};
+  let targetIds: number[] = [];
+  if (b.delete_all) {
+    const { where, args } = buildEmployeeFilter(b);
+    const rows = db.prepare(`SELECT id FROM hr_employee${where}`).all(...args) as Array<{ id: number }>;
+    targetIds = rows.map((r) => r.id);
+  } else if (Array.isArray(b.ids)) {
+    targetIds = b.ids.map(Number).filter((n: number) => n > 0);
+  }
+
+  if (targetIds.length === 0) {
+    res.status(400).json({ error: "No matching employees selected to delete." });
+    return;
+  }
+
+  let deleted = 0;
+  db.transaction(() => {
+    for (const empPk of targetIds) {
+      try {
+        softDeleteEmployee(empPk, req.hrUser);
+        deleted += 1;
+      } catch {
+        // already deleted
+      }
+    }
+  })();
+
+  res.json({ ok: true, deleted });
 });
 
 router.delete("/:id", requireAdmin, (req, res) => {

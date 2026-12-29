@@ -1799,9 +1799,9 @@ tr:hover td { background: var(--bg-table-hover); }
   pointer-events: none;
 }
 
-.dir-search-input {
+.dir-search-wrap input.dir-search-input {
   width: 100%;
-  padding: 8px 12px 8px 34px;
+  padding: 8px 12px 8px 36px;
   border-radius: 8px;
   border: 1px solid var(--input-border);
   background: var(--bg-input);
