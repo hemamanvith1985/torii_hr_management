@@ -42,7 +42,7 @@ export function ModuleRecycleBin({
   const toggleOne = (id: number) =>
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
-  const handleConfirm = async () => {
+  const handleConfirm = async (security?: { password: string; confirmText: string }) => {
     const { itemId, mode } = confirmState;
     setConfirmState((s) => ({ ...s, open: false }));
     try {
@@ -55,12 +55,12 @@ export function ModuleRecycleBin({
       } else if (mode === "bulk-delete") {
         res = await apiFetch<{ message: string }>("/api/settings/recycle-bin/bulk-delete", {
           method: "POST",
-          body: JSON.stringify({ ids: selectedIds, force: true }),
+          body: JSON.stringify({ ids: selectedIds, force: true, admin_password: security?.password || "" }),
         });
       } else if (mode === "delete-all") {
         res = await apiFetch<{ message: string }>("/api/settings/recycle-bin/bulk-delete", {
           method: "POST",
-          body: JSON.stringify({ ids: items.map((it) => it.id), force: true }),
+          body: JSON.stringify({ ids: items.map((it) => it.id), force: true, admin_password: security?.password || "" }),
         });
       } else {
         const endpoint = mode === "restore" ? `/api/settings/recycle-bin/${itemId}/restore` : `/api/settings/recycle-bin/${itemId}/permanent-delete`;
@@ -229,7 +229,9 @@ export function ModuleRecycleBin({
         message={confirmState.msg}
         confirmLabel={confirmState.mode === "restore" || confirmState.mode === "bulk-restore" ? "Restore" : "Permanently Delete"}
         confirmClass={confirmState.mode === "restore" || confirmState.mode === "bulk-restore" ? "btn-success" : "btn-danger"}
-        onConfirm={() => void handleConfirm()}
+        requireConfirmText={confirmState.mode === "bulk-delete" || confirmState.mode === "delete-all" ? "DELETE" : undefined}
+        requirePassword={confirmState.mode === "bulk-delete" || confirmState.mode === "delete-all"}
+        onConfirm={(sec) => void handleConfirm(sec)}
         onCancel={() => setConfirmState((s) => ({ ...s, open: false }))}
       />
     </div>

@@ -565,26 +565,44 @@ test("Django pbkdf2_sha256 compatibility & end-to-end HRMS workflows", async () 
       ["0007", "0091", "0092", "0023"]
     );
 
-    // Bulk Recycle Bin Delete All / Select All check (cascade deletes employee with linked attendance/leaves safely)
-    const delAllEmp = await reqWithCookie(
+    // Bulk delete security check: blocked without Admin password (403), succeeds with valid password + creates Safety backup
+    const blockedEmpBulk = await reqWithCookie(
       baseUrl,
       "/api/employees/bulk-delete",
       { method: "POST", body: JSON.stringify({ ids: [emp1.json.id] }) },
       cookie
     );
+    assert.equal(blockedEmpBulk.status, 403);
+
+    const delAllEmp = await reqWithCookie(
+      baseUrl,
+      "/api/employees/bulk-delete",
+      { method: "POST", body: JSON.stringify({ ids: [emp1.json.id], admin_password: okForgot.json.generated_password }) },
+      cookie
+    );
     assert.equal(delAllEmp.status, 200);
     assert.equal(delAllEmp.json.deleted, 1);
+    assert.ok(delAllEmp.json.safety_backup);
 
     const binList = await reqWithCookie(baseUrl, "/api/settings/recycle-bin?module=employees", {}, cookie);
     const binItem = binList.json.items.find((it: any) => String(it.object_pk) === String(emp1.json.id));
-    const bulkDelRes = await reqWithCookie(
+    const blockedBinBulk = await reqWithCookie(
       baseUrl,
       "/api/settings/recycle-bin/bulk-delete",
       { method: "POST", body: JSON.stringify({ ids: [binItem.id], force: true }) },
       cookie
     );
+    assert.equal(blockedBinBulk.status, 403);
+
+    const bulkDelRes = await reqWithCookie(
+      baseUrl,
+      "/api/settings/recycle-bin/bulk-delete",
+      { method: "POST", body: JSON.stringify({ ids: [binItem.id], force: true, admin_password: okForgot.json.generated_password }) },
+      cookie
+    );
     assert.equal(bulkDelRes.status, 200);
     assert.equal(bulkDelRes.json.deleted, 1);
+    assert.ok(bulkDelRes.json.safety_backup);
   } finally {
     server.close();
   }

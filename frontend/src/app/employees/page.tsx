@@ -52,25 +52,22 @@ export default function EmployeesListPage() {
     if (user) void load();
   }, [user, load]);
 
-  const handleDelete = async () => {
+  const handleDelete = async (security?: { password: string; confirmText: string }) => {
     const { mode, id } = confirmDel;
     setConfirmDel({ open: false, mode: "single", id: 0, name: "" });
     try {
       if (mode === "single") {
         await apiFetch(`/api/employees/${id}`, { method: "DELETE" });
         setMsg({ type: "success", text: "Employee moved to Backup & Restore (Recycle Bin). Historical data preserved." });
-      } else if (mode === "selected") {
-        const res = await apiFetch<{ deleted: number }>("/api/employees/bulk-delete", {
-          method: "POST",
-          body: JSON.stringify({ ids: selectedIds }),
-        });
-        setMsg({ type: "success", text: `Moved ${res.deleted} selected employee(s) to Backup & Restore (Recycle Bin). Historical data preserved.` });
       } else {
-        const res = await apiFetch<{ deleted: number }>("/api/employees/bulk-delete", {
+        const res = await apiFetch<{ deleted: number; safety_backup?: string }>("/api/employees/bulk-delete", {
           method: "POST",
-          body: JSON.stringify({ delete_all: true, q, status }),
+          body: JSON.stringify({ ids: selectedIds, admin_password: security?.password || "" }),
         });
-        setMsg({ type: "success", text: `Moved ${res.deleted} employee(s) to Backup & Restore (Recycle Bin). Historical data preserved.` });
+        setMsg({
+          type: "success",
+          text: `Moved ${res.deleted} selected employee(s) to Recycle Bin. Safety backup saved: ${res.safety_backup || "Yes"}.`,
+        });
       }
       await refreshAuth();
       await load();
@@ -179,22 +176,6 @@ export default function EmployeesListPage() {
                   <Trash2 size={14} /> Delete Selected ({selectedIds.length})
                 </button>
               )}
-              {data.employees.length > 0 && (
-                <button
-                  type="button"
-                  className="btn btn-danger btn-sm"
-                  onClick={() =>
-                    setConfirmDel({
-                      open: true,
-                      mode: "all",
-                      id: 0,
-                      name: `all ${data.employees.length} shown employee(s)`,
-                    })
-                  }
-                >
-                  <Trash2 size={14} /> Delete All
-                </button>
-              )}
               <Link href="/employees/add" className="btn btn-primary btn-sm">
                 <Plus size={14} /> Add Employee
               </Link>
@@ -290,10 +271,11 @@ export default function EmployeesListPage() {
 
       <ConfirmActionModal
         open={confirmDel.open}
-        title={confirmDel.mode === "all" ? "Delete All Employees" : confirmDel.mode === "selected" ? "Delete Selected Employees" : "Delete Employee"}
+        title={confirmDel.mode === "selected" ? "Delete Selected Employees" : "Delete Employee"}
         message={`Move ${confirmDel.name} to Backup & Restore (Recycle Bin)? Historical attendance and leave records will remain preserved.`}
         confirmLabel="Move to Recycle Bin"
-        onConfirm={() => void handleDelete()}
+        requirePassword={confirmDel.mode === "selected"}
+        onConfirm={(sec) => void handleDelete(sec)}
         onCancel={() => setConfirmDel({ open: false, mode: "single", id: 0, name: "" })}
       />
 

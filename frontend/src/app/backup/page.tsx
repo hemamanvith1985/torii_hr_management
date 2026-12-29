@@ -84,7 +84,7 @@ export default function BackupRestorePage() {
     }
   };
 
-  const handleBinAction = async () => {
+  const handleBinAction = async (security?: { password: string; confirmText: string }) => {
     const { itemId, mode } = binConfirm;
     setBinConfirm((s) => ({ ...s, open: false }));
     try {
@@ -97,12 +97,12 @@ export default function BackupRestorePage() {
       } else if (mode === "bulk-delete") {
         res = await apiFetch<{ message: string }>("/api/settings/recycle-bin/bulk-delete", {
           method: "POST",
-          body: JSON.stringify({ ids: selectedIds, force: true }),
+          body: JSON.stringify({ ids: selectedIds, force: true, admin_password: security?.password || "" }),
         });
       } else if (mode === "delete-all") {
         res = await apiFetch<{ message: string }>("/api/settings/recycle-bin/bulk-delete", {
           method: "POST",
-          body: JSON.stringify({ delete_all: true, force: true }),
+          body: JSON.stringify({ delete_all: true, force: true, admin_password: security?.password || "" }),
         });
       } else {
         const url = mode === "restore" ? `/api/settings/recycle-bin/${itemId}/restore` : `/api/settings/recycle-bin/${itemId}/permanent-delete`;
@@ -372,7 +372,9 @@ export default function BackupRestorePage() {
         message={binConfirm.msg}
         confirmLabel={binConfirm.mode === "restore" || binConfirm.mode === "bulk-restore" ? "Restore" : "Permanently Delete"}
         confirmClass={binConfirm.mode === "restore" || binConfirm.mode === "bulk-restore" ? "btn-success" : "btn-danger"}
-        onConfirm={() => void handleBinAction()}
+        requireConfirmText={binConfirm.mode === "bulk-delete" || binConfirm.mode === "delete-all" ? "DELETE" : undefined}
+        requirePassword={binConfirm.mode === "bulk-delete" || binConfirm.mode === "delete-all"}
+        onConfirm={(sec) => void handleBinAction(sec)}
         onCancel={() => setBinConfirm((s) => ({ ...s, open: false }))}
       />
     </AppShell>

@@ -1822,6 +1822,10 @@ tr:hover td { background: var(--bg-table-hover); }
   flex-wrap: wrap;
 }
 
+.dir-actions select {
+  width: auto;
+}
+
 .torii-filter-popover {
   position: absolute;
   top: calc(100% + 6px);

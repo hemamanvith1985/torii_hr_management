@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { getDb } from "../db/connection.js";
+import { createBackup } from "../services/backup.js";
 import {
   MODULE_LABELS,
   bulkPermanentDeleteRecycleBinItems,
@@ -9,7 +10,7 @@ import {
   restoreRecycleBinItem,
 } from "../services/recycleBin.js";
 import { logAudit } from "../utils/audit.js";
-import { getOrCreateUserSummary, hashPasswordDjangoCompatible, requireAdmin } from "../utils/auth.js";
+import { getOrCreateUserSummary, hashPasswordDjangoCompatible, requireAdmin, verifyPasswordDjangoCompatible } from "../utils/auth.js";
 import { nowIso } from "../utils/format.js";
 
 const router = Router();
@@ -227,8 +228,23 @@ router.get("/recycle-bin", requireAdmin, (req, res) => {
   });
 });
 
-router.post("/recycle-bin/bulk-delete", requireAdmin, (req, res) => {
+router.post("/recycle-bin/bulk-delete", requireAdmin, async (req, res) => {
+  const db = getDb();
   const b = req.body || {};
+  const adminPassword = String(b.admin_password || "");
+  const userRow = db.prepare("SELECT password FROM auth_user WHERE id = ?").get(req.hrUser!.id) as { password?: string } | undefined;
+  if (!adminPassword || !userRow?.password || !verifyPasswordDjangoCompatible(adminPassword, userRow.password)) {
+    res.status(403).json({ error: "Security check failed: please enter your valid HR Admin password to permanently delete records." });
+    return;
+  }
+
+  const safety = await createBackup({
+    backupType: "Safety",
+    actorId: req.hrUser!.id,
+    includeDocuments: true,
+    notes: "Pre-Recycle-Bin permanent delete automatic safety snapshot",
+  });
+
   const result = bulkPermanentDeleteRecycleBinItems(
     {
       ids: Array.isArray(b.ids) ? b.ids : [],
@@ -242,7 +258,11 @@ router.post("/recycle-bin/bulk-delete", requireAdmin, (req, res) => {
     res.status(400).json({ error: result.message });
     return;
   }
-  res.json(result);
+  res.json({
+    ...result,
+    safety_backup: safety.filename,
+    message: `${result.message} Safety backup saved: ${safety.filename}`,
+  });
 });
 
 router.post("/recycle-bin/bulk-restore", requireAdmin, (req, res) => {

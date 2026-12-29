@@ -33,7 +33,7 @@ export default function RecycleBinPage() {
     return <AppShell pageTitle="Restricted"><div className="alert alert-danger">Recycle Bin is restricted to HR Administrators.</div></AppShell>;
   }
 
-  const handleConfirm = async () => {
+  const handleConfirm = async (security?: { password: string; confirmText: string }) => {
     const { id, mode } = confirmState;
     setConfirmState({ open: false });
     try {
@@ -46,12 +46,12 @@ export default function RecycleBinPage() {
       } else if (mode === "bulk-delete") {
         res = await apiFetch<{ message: string }>("/api/settings/recycle-bin/bulk-delete", {
           method: "POST",
-          body: JSON.stringify({ ids: selectedIds, force: true }),
+          body: JSON.stringify({ ids: selectedIds, force: true, admin_password: security?.password || "" }),
         });
       } else if (mode === "delete-all") {
         res = await apiFetch<{ message: string }>("/api/settings/recycle-bin/bulk-delete", {
           method: "POST",
-          body: JSON.stringify({ delete_all: true, module_key: moduleFilter || undefined, force: true }),
+          body: JSON.stringify({ delete_all: true, module_key: moduleFilter || undefined, force: true, admin_password: security?.password || "" }),
         });
       } else {
         const url = mode === "restore" ? `/api/settings/recycle-bin/${id}/restore` : `/api/settings/recycle-bin/${id}/permanent-delete`;
@@ -231,7 +231,9 @@ export default function RecycleBinPage() {
         message={confirmState.msg || ""}
         confirmLabel={confirmState.mode === "restore" || confirmState.mode === "bulk-restore" ? "Restore" : "Permanent Delete"}
         confirmClass={confirmState.mode === "restore" || confirmState.mode === "bulk-restore" ? "btn-success" : "btn-danger"}
-        onConfirm={() => void handleConfirm()}
+        requireConfirmText={confirmState.mode === "bulk-delete" || confirmState.mode === "delete-all" ? "DELETE" : undefined}
+        requirePassword={confirmState.mode === "bulk-delete" || confirmState.mode === "delete-all"}
+        onConfirm={(sec) => void handleConfirm(sec)}
         onCancel={() => setConfirmState({ open: false })}
       />
     </AppShell>

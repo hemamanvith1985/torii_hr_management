@@ -4,11 +4,12 @@ import crypto from "node:crypto";
 import { Router } from "express";
 import multer from "multer";
 import { getDb, getPaths } from "../db/connection.js";
+import { createBackup } from "../services/backup.js";
 import { getCompOffSummary, getEmployeeLeaveBalance } from "../services/leaveEngine.js";
 import { getModuleRecycleItems, softDeleteEmployee } from "../services/recycleBin.js";
 import { exportGenericExcelBuffer, generateReportDataset } from "../services/reports.js";
 import { logAudit } from "../utils/audit.js";
-import { requireAdmin, requireModuleAccess } from "../utils/auth.js";
+import { requireAdmin, requireModuleAccess, verifyPasswordDjangoCompatible } from "../utils/auth.js";
 import { maskSensitiveText, nowIso, todayIso } from "../utils/format.js";
 
 const router = Router();
@@ -339,9 +340,16 @@ router.post("/:id/archive", requireAdmin, (req, res) => {
   res.json({ ok: true, is_archived: Boolean(nextArchived) });
 });
 
-router.post("/bulk-delete", requireAdmin, (req, res) => {
+router.post("/bulk-delete", requireAdmin, async (req, res) => {
   const db = getDb();
   const b = req.body || {};
+  const adminPassword = String(b.admin_password || "");
+  const userRow = db.prepare("SELECT password FROM auth_user WHERE id = ?").get(req.hrUser!.id) as { password?: string } | undefined;
+  if (!adminPassword || !userRow?.password || !verifyPasswordDjangoCompatible(adminPassword, userRow.password)) {
+    res.status(403).json({ error: "Security check failed: please enter your valid HR Admin password to bulk delete employees." });
+    return;
+  }
+
   let targetIds: number[] = [];
   if (b.delete_all) {
     const { where, args } = buildEmployeeFilter(b);
@@ -356,6 +364,13 @@ router.post("/bulk-delete", requireAdmin, (req, res) => {
     return;
   }
 
+  const safety = await createBackup({
+    backupType: "Safety",
+    actorId: req.hrUser!.id,
+    includeDocuments: true,
+    notes: `Pre-bulk-delete automatic safety snapshot (${targetIds.length} employee(s))`,
+  });
+
   let deleted = 0;
   db.transaction(() => {
     for (const empPk of targetIds) {
@@ -368,7 +383,7 @@ router.post("/bulk-delete", requireAdmin, (req, res) => {
     }
   })();
 
-  res.json({ ok: true, deleted });
+  res.json({ ok: true, deleted, safety_backup: safety.filename });
 });
 
 router.delete("/:id", requireAdmin, (req, res) => {
