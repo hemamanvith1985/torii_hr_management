@@ -64,19 +64,30 @@ export function ConfirmActionModal({
 }) {
   const [typedText, setTypedText] = useState("");
   const [password, setPassword] = useState("");
+  const [validationError, setValidationError] = useState("");
 
   useEffect(() => {
     if (open) {
       setTypedText("");
       setPassword("");
+      setValidationError("");
     }
   }, [open, title]);
 
   if (!open) return null;
 
-  const phraseOk = !requireConfirmText || typedText.trim().toUpperCase() === requireConfirmText.toUpperCase();
-  const pwOk = !requirePassword || password.length > 0;
-  const canConfirm = phraseOk && pwOk;
+  const handleConfirmClick = () => {
+    if (requirePassword && !password) {
+      setValidationError("Please enter your HR Admin password to authorize this deletion.");
+      return;
+    }
+    if (requireConfirmText && typedText.trim().toUpperCase() !== requireConfirmText.toUpperCase()) {
+      setValidationError(`Please type the word "${requireConfirmText}" in the confirmation box below.`);
+      return;
+    }
+    setValidationError("");
+    onConfirm({ password, confirmText: typedText.trim() });
+  };
 
   return (
     <div className="torii-modal-backdrop" role="dialog" aria-modal="true" onClick={onCancel}>
@@ -94,18 +105,9 @@ export function ConfirmActionModal({
             <div className="alert alert-info" style={{ fontSize: 12, margin: 0 }}>
               Security protection active: an automatic Safety Backup Snapshot will be saved before deleting.
             </div>
-            {requireConfirmText && (
-              <div className="form-group">
-                <label>
-                  Type <strong>{requireConfirmText}</strong> to confirm
-                </label>
-                <input
-                  type="text"
-                  value={typedText}
-                  onChange={(e) => setTypedText(e.target.value)}
-                  placeholder={`Type ${requireConfirmText}`}
-                  autoFocus
-                />
+            {validationError && (
+              <div className="alert alert-danger" style={{ fontSize: 12.5, margin: 0 }}>
+                {validationError}
               </div>
             )}
             {requirePassword && (
@@ -113,10 +115,33 @@ export function ConfirmActionModal({
                 <label>Enter HR Admin Password to authorize</label>
                 <input
                   type="password"
+                  name="hr_admin_verify_pw"
+                  autoComplete="new-password"
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    setValidationError("");
+                  }}
                   placeholder="Your current Admin password"
-                  autoFocus={!requireConfirmText}
+                  autoFocus
+                />
+              </div>
+            )}
+            {requireConfirmText && (
+              <div className="form-group">
+                <label>
+                  Type <strong>{requireConfirmText}</strong> to confirm
+                </label>
+                <input
+                  type="text"
+                  name="confirm_phrase_no_autofill"
+                  autoComplete="off"
+                  value={typedText}
+                  onChange={(e) => {
+                    setTypedText(e.target.value);
+                    setValidationError("");
+                  }}
+                  placeholder={`Type ${requireConfirmText}`}
                 />
               </div>
             )}
@@ -127,12 +152,7 @@ export function ConfirmActionModal({
           <button type="button" className="btn btn-outline btn-sm" onClick={onCancel}>
             Cancel
           </button>
-          <button
-            type="button"
-            className={`btn ${confirmClass} btn-sm`}
-            disabled={!canConfirm}
-            onClick={() => onConfirm({ password, confirmText: typedText.trim() })}
-          >
+          <button type="button" className={`btn ${confirmClass} btn-sm`} onClick={handleConfirmClick}>
             {confirmLabel}
           </button>
         </div>
