@@ -611,6 +611,72 @@ test("Django pbkdf2_sha256 compatibility & end-to-end HRMS workflows", async () 
     assert.equal(profRes.json.designation_history[0].previous_designation, "Trainer");
     assert.equal(profRes.json.designation_history[0].new_designation, "Senior Trainer");
 
+    // Re-importing Excel matching by Faculty ID (when Employee ID is different/missing) updates Designation + preserves Seniority Rank with zero duplicate rows
+    await reqWithCookie(baseUrl, `/api/employees/${emp1.json.id}`, { method: "PUT", body: JSON.stringify({ faculty_id: "FAC-0023" }) }, cookie);
+    const wbUp = XLSX.utils.book_new();
+    const wsUp = XLSX.utils.aoa_to_sheet([
+      ["Faculty ID", "Staff Full Name", "Designation"],
+      ["FAC-0023", "Sample FirstYear", "Lead Trainer"],
+    ]);
+    XLSX.utils.book_append_sheet(wbUp, wsUp, "Latest- EMP INFO");
+    const xlUpBuf = XLSX.write(wbUp, { type: "buffer", bookType: "xlsx" });
+    const fdUp = new FormData();
+    fdUp.append("excel_file", new Blob([xlUpBuf]), "update_desig.xlsx");
+    const anUp = await reqWithCookie(baseUrl, "/api/import-export/analyze", { method: "POST", body: fdUp }, cookie);
+    assert.equal(anUp.status, 200);
+    const exUp = await reqWithCookie(
+      baseUrl,
+      "/api/import-export/execute",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          stage_id: anUp.json.stage_id,
+          sheets: [{ sheet_name: "Latest- EMP INFO", import_type: "employee_master", mapping: anUp.json.sheets[0].mapping }],
+          overwrite_existing: true,
+        }),
+      },
+      cookie
+    );
+    assert.equal(exUp.status, 200);
+    assert.equal(exUp.json.rows_updated, 1);
+    assert.equal(exUp.json.rows_added, 0);
+    const profAfter = await reqWithCookie(baseUrl, `/api/employees/${emp1.json.id}`, {}, cookie);
+    assert.equal(profAfter.json.employee.designation, "Lead Trainer");
+    assert.equal(profAfter.json.employee.seniority_order, 1);
+    assert.equal(profAfter.json.designation_history.length, 2);
+
+    // Blank Employee ID / Faculty ID row still imports cleanly with auto-generated internal ID (and deduplicates on re-import)
+    const wbBlank = XLSX.utils.book_new();
+    const wsBlank = XLSX.utils.aoa_to_sheet([
+      ["Faculty ID", "Staff Full Name", "Designation", "Department Name"],
+      ["", "Blank ID New Joiner", "Associate Trainer", "TORII"],
+    ]);
+    XLSX.utils.book_append_sheet(wbBlank, wsBlank, "Latest- EMP INFO");
+    const fdBlank = new FormData();
+    fdBlank.append("excel_file", new Blob([XLSX.write(wbBlank, { type: "buffer", bookType: "xlsx" })]), "blank_id.xlsx");
+    const anBlank = await reqWithCookie(baseUrl, "/api/import-export/analyze", { method: "POST", body: fdBlank }, cookie);
+    assert.equal(anBlank.status, 200);
+    const exBlank = await reqWithCookie(
+      baseUrl,
+      "/api/import-export/execute",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          stage_id: anBlank.json.stage_id,
+          sheets: [{ sheet_name: "Latest- EMP INFO", import_type: "employee_master", mapping: anBlank.json.sheets[0].mapping }],
+          overwrite_existing: false,
+        }),
+      },
+      cookie
+    );
+    assert.equal(exBlank.status, 200);
+    assert.equal(exBlank.json.rows_added, 1);
+    const listAfterBlank = await reqWithCookie(baseUrl, "/api/employees?q=Blank%20ID%20New%20Joiner", {}, cookie);
+    assert.equal(listAfterBlank.json.employees.length, 1);
+    assert.match(listAfterBlank.json.employees[0].employee_id, /^EMP-\d{4}$/);
+    assert.equal(listAfterBlank.json.employees[0].faculty_id, "");
+    assert.equal(listAfterBlank.json.employees[0].designation, "Associate Trainer");
+
     // Bulk delete security check: blocked without Admin password (403), succeeds with valid password + creates Safety backup
     const blockedEmpBulk = await reqWithCookie(
       baseUrl,

@@ -87,6 +87,7 @@ export const TARGET_FIELD_OPTIONS: Record<string, Array<{ value: string; label: 
     { value: "working_location", label: "Working Location" },
     { value: "employee_status", label: "Employee Status" },
     { value: "reporting_manager", label: "Reporting Manager" },
+    { value: "seniority_order", label: "Seniority Rank (1, 2, 3...)" },
   ],
   resigned_employees: [
     { value: "", label: "-- Ignore --" },
@@ -357,7 +358,7 @@ function classifySheet(sheetName: string, sheet?: XLSX.WorkSheet): string {
       if (line.includes("resignation date") || line.includes("last working date")) return "resigned_employees";
       if (line.includes("worked date") && line.includes("comp")) return "comp_off";
       if (line.includes("monthly salary") || line.includes("annual ctc")) return "salary";
-      if (hasId && (hasName || line.includes("designation") || line.includes("date of joining"))) {
+      if ((hasId && (hasName || line.includes("designation") || line.includes("date of joining"))) || (hasName && (line.includes("designation") || line.includes("date of joining")))) {
         if (line.includes("leave type")) return "date_wise_leave";
         return "employee_master";
       }
@@ -446,11 +447,12 @@ function autoMapColumns(headers: string[], sheetType: string): Record<string, st
       else if (hl.includes("ug year") || hl.includes("ug passing")) mapping[colKey] = "ug_passing_year";
       else if (hl === "others" || (hl.includes("additional") && hl.includes("qual"))) mapping[colKey] = "additional_qualifications";
       else if (hl.includes("location")) mapping[colKey] = "working_location";
+      else if (hl.includes("seniority") || hl === "rank" || hl === "rank #") mapping[colKey] = "seniority_order";
       else if (hl.includes("employment type")) mapping[colKey] = "employment_type";
       else if (hl.includes("manager")) mapping[colKey] = "reporting_manager";
       else mapping[colKey] = "";
     } else if (sheetType === "resigned_employees") {
-      if (hl.includes("employee id") || hl.includes("emp id")) mapping[colKey] = "employee_id";
+      if (hl.includes("employee id") || hl.includes("emp id") || hl.includes("faculty id")) mapping[colKey] = "employee_id";
       else if (hl.includes("name")) mapping[colKey] = "full_name";
       else if (hl.includes("designation")) mapping[colKey] = "designation";
       else if (hl.includes("department")) mapping[colKey] = "department";
@@ -466,7 +468,7 @@ function autoMapColumns(headers: string[], sheetType: string): Record<string, st
       else if (hl.includes("remark")) mapping[colKey] = "remarks";
       else mapping[colKey] = "";
     } else if (sheetType === "date_wise_leave") {
-      if (hl.includes("employee id") || hl.includes("emp id")) mapping[colKey] = "employee_id";
+      if (hl.includes("employee id") || hl.includes("emp id") || hl.includes("faculty id")) mapping[colKey] = "employee_id";
       else if (hl.includes("name")) mapping[colKey] = "full_name";
       else if (hl.includes("date")) mapping[colKey] = "date_text";
       else if (hl === "month") mapping[colKey] = "month";
@@ -475,7 +477,7 @@ function autoMapColumns(headers: string[], sheetType: string): Record<string, st
       else if (hl.includes("remark")) mapping[colKey] = "remarks";
       else mapping[colKey] = "";
     } else if (sheetType === "comp_off") {
-      if (hl.includes("employee id") || hl.includes("emp id")) mapping[colKey] = "employee_id";
+      if (hl.includes("employee id") || hl.includes("emp id") || hl.includes("faculty id")) mapping[colKey] = "employee_id";
       else if (hl.includes("name")) mapping[colKey] = "full_name";
       else if (hl.includes("worked") && hl.includes("date")) mapping[colKey] = "worked_date";
       else if (hl.includes("worked") && hl.includes("day")) mapping[colKey] = "worked_day";
@@ -485,7 +487,7 @@ function autoMapColumns(headers: string[], sheetType: string): Record<string, st
       else if (hl.includes("remark")) mapping[colKey] = "remarks";
       else mapping[colKey] = "";
     } else if (sheetType === "monthly_summary") {
-      if (hl.includes("emp id") || hl.includes("employee id")) mapping[colKey] = "employee_id";
+      if (hl.includes("emp id") || hl.includes("employee id") || hl.includes("faculty id")) mapping[colKey] = "employee_id";
       else if (hl.includes("name")) mapping[colKey] = "full_name";
       else if (hl.includes("credit")) mapping[colKey] = "cl_credited";
       else if (hl.includes("util") || hl.includes("taken")) mapping[colKey] = "cl_utilised";
@@ -494,7 +496,7 @@ function autoMapColumns(headers: string[], sheetType: string): Record<string, st
       else if (hl.includes("remark")) mapping[colKey] = "remarks";
       else mapping[colKey] = "";
     } else if (sheetType === "salary") {
-      if (hl.includes("employee id") || hl.includes("emp id")) mapping[colKey] = "employee_id";
+      if (hl.includes("employee id") || hl.includes("emp id") || hl.includes("faculty id")) mapping[colKey] = "employee_id";
       else if (hl.includes("name")) mapping[colKey] = "full_name";
       else if (hl.includes("monthly")) mapping[colKey] = "monthly_salary";
       else if (hl.includes("ctc") || hl.includes("annual")) mapping[colKey] = "annual_ctc";
@@ -503,7 +505,7 @@ function autoMapColumns(headers: string[], sheetType: string): Record<string, st
       else mapping[colKey] = "";
     } else if (sheetType === "daily_attendance") {
       if (hl === "date") mapping[colKey] = "date";
-      else if (hl.includes("employee id") || hl.includes("emp id")) mapping[colKey] = "employee_id";
+      else if (hl.includes("employee id") || hl.includes("emp id") || hl.includes("faculty id")) mapping[colKey] = "employee_id";
       else if (hl.includes("name")) mapping[colKey] = "full_name";
       else if (hl.includes("department")) mapping[colKey] = "department";
       else if (hl.includes("status")) mapping[colKey] = "attendance_status";
@@ -512,7 +514,7 @@ function autoMapColumns(headers: string[], sheetType: string): Record<string, st
       else if (hl.includes("remark")) mapping[colKey] = "remarks";
       else mapping[colKey] = "";
     } else if (sheetType === "lop") {
-      if (hl.includes("employee id") || hl.includes("emp id")) mapping[colKey] = "employee_id";
+      if (hl.includes("employee id") || hl.includes("emp id") || hl.includes("faculty id")) mapping[colKey] = "employee_id";
       else if (hl.includes("name")) mapping[colKey] = "full_name";
       else if (hl === "date") mapping[colKey] = "date";
       else if (hl.includes("lop") || hl.includes("day")) mapping[colKey] = "days";
@@ -618,7 +620,9 @@ function buildSheetMeta(
     rowCount += 1;
     if (previewRows.length < 8) previewRows.push(rowTexts);
 
-    const idColIdx = Object.entries(mapping).find(([, v]) => v === "employee_id")?.[0];
+    const idColIdx =
+      Object.entries(mapping).find(([, v]) => v === "employee_id")?.[0] ??
+      Object.entries(mapping).find(([, v]) => v === "faculty_id")?.[0];
     if (idColIdx !== undefined) {
       const eid = rowTexts[Number(idColIdx)]?.trim() || "";
       if (!eid) missingIds += 1;
@@ -632,13 +636,19 @@ function buildSheetMeta(
   if (sheetType === "employee_master") {
     const mappedVals = new Set(Object.values(mapping).filter(Boolean));
     if (!mappedVals.has("employee_id") && !mappedVals.has("faculty_id")) {
-      warnings.push("No column is mapped to 'Employee ID' or 'Faculty ID'. Please map one before importing.");
+      warnings.push("No column is mapped to 'Employee ID' or 'Faculty ID' — internal Employee IDs (e.g. EMP-0001) will be generated automatically.");
     }
     if (!mappedVals.has("full_name") && !mappedVals.has("first_name")) {
       warnings.push("No column is mapped to 'Staff Full Name'. Please map the Name column before importing.");
     }
   }
-  if (missingIds > 0) warnings.push(`${missingIds} row(s) are missing Employee ID.`);
+  if (missingIds > 0) {
+    warnings.push(
+      sheetType === "employee_master"
+        ? `${missingIds} row(s) have blank Employee/Faculty ID — internal Employee IDs (e.g. EMP-0001) will be assigned automatically.`
+        : `${missingIds} row(s) are missing Employee ID.`
+    );
+  }
   if (dupIds > 0) warnings.push(`${dupIds} duplicate Employee ID row(s) inside this sheet.`);
   if (sheetType === "employee_master") {
     const overlap = [...seenIds].filter((id) => existingEmpIds.has(id)).length;
@@ -669,16 +679,20 @@ export function analyzeWorkbookBuffer(buffer: Buffer, originalName: string, defa
 
   const wb = XLSX.read(buffer, { type: "buffer", cellDates: true });
   const db = getDb();
-  const existingEmpIds = new Set(
-    (db.prepare("SELECT employee_id FROM hr_employee WHERE is_deleted = 0").all() as Array<{ employee_id: string }>).map((e) =>
-      e.employee_id.trim().toLowerCase()
-    )
-  );
-  const deletedEmpIds = new Set(
-    (db.prepare("SELECT employee_id FROM hr_employee WHERE is_deleted = 1").all() as Array<{ employee_id: string }>).map((e) =>
-      e.employee_id.trim().toLowerCase()
-    )
-  );
+  const collectIds = (deletedFlag: number) => {
+    const out = new Set<string>();
+    const rows = db.prepare("SELECT employee_id, faculty_id FROM hr_employee WHERE is_deleted = ?").all(deletedFlag) as Array<{
+      employee_id: string;
+      faculty_id: string;
+    }>;
+    for (const r of rows) {
+      if (r.employee_id?.trim()) out.add(r.employee_id.trim().toLowerCase());
+      if (r.faculty_id?.trim()) out.add(r.faculty_id.trim().toLowerCase());
+    }
+    return out;
+  };
+  const existingEmpIds = collectIds(0);
+  const deletedEmpIds = collectIds(1);
 
   const sheetsMeta: Array<any> = [];
   for (const sname of wb.SheetNames) {
@@ -709,16 +723,20 @@ export function reanalyzeStagedSheet(stageId: string, sheetName: string, newType
   if (!ws) throw new Error(`Sheet '${sheetName}' not found.`);
 
   const db = getDb();
-  const existingEmpIds = new Set(
-    (db.prepare("SELECT employee_id FROM hr_employee WHERE is_deleted = 0").all() as Array<{ employee_id: string }>).map((e) =>
-      e.employee_id.trim().toLowerCase()
-    )
-  );
-  const deletedEmpIds = new Set(
-    (db.prepare("SELECT employee_id FROM hr_employee WHERE is_deleted = 1").all() as Array<{ employee_id: string }>).map((e) =>
-      e.employee_id.trim().toLowerCase()
-    )
-  );
+  const collectIds = (deletedFlag: number) => {
+    const out = new Set<string>();
+    const rows = db.prepare("SELECT employee_id, faculty_id FROM hr_employee WHERE is_deleted = ?").all(deletedFlag) as Array<{
+      employee_id: string;
+      faculty_id: string;
+    }>;
+    for (const r of rows) {
+      if (r.employee_id?.trim()) out.add(r.employee_id.trim().toLowerCase());
+      if (r.faculty_id?.trim()) out.add(r.faculty_id.trim().toLowerCase());
+    }
+    return out;
+  };
+  const existingEmpIds = collectIds(0);
+  const deletedEmpIds = collectIds(1);
 
   const updated = buildSheetMeta(ws, sheetName, newType, existingEmpIds, deletedEmpIds);
   meta.sheets = meta.sheets.map((s: any) => (s.sheet_name === sheetName ? updated : s));
@@ -829,6 +847,7 @@ export function executeStagedImport(
     ifsc?: string;
     salaryNotes?: string;
     status?: string;
+    seniorityOrder?: number | null;
   }): number => {
     const info = db
       .prepare(
@@ -838,11 +857,11 @@ export function executeStagedImport(
           mobile_number, emergency_contact_number, personal_email, college_email, torii_email, address, linkedin_url, photo_filename,
           department, designation, date_of_joining, employment_type, working_location,
           previous_experience, total_experience, teaching_experience_years, industry_experience_years, research_experience_years, other_experience_years,
-          reporting_manager, ug_stream, ug_qualification, ug_university, ug_passing_year,
+          reporting_manager, seniority_order, ug_stream, ug_qualification, ug_university, ug_passing_year,
           pg_stream, pg_qualification, pg_university, pg_passing_year, additional_qualifications,
           pan_number, aadhaar_number, pf_nps_number, bank_account_details, bank_name, bank_branch,
           ifsc_code, salary_notes, employee_status, is_archived, is_deleted, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)`
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)`
       )
       .run(
         params.eid, params.facultyId || "", params.fname, params.title || "", params.first || "", params.last || "",
@@ -853,7 +872,7 @@ export function executeStagedImport(
         params.department || "", params.designation || "", params.doj ?? null,
         params.employmentType || "", params.workingLocation || "",
         params.prevExp || "", params.totalExp || "", params.teachingExp || "", params.industryExp || "", params.researchExp || "", params.otherExp || "",
-        params.reportingManager || "",
+        params.reportingManager || "", params.seniorityOrder ?? null,
         params.ugStream || "", params.ugQual || "", params.ugUniv || "", params.ugYear || "",
         params.pgStream || "", params.pgQual || "", params.pgUniv || "", params.pgYear || "",
         params.addQual || "", params.pan || "", params.aadhaar || "", params.pfNps || "",
@@ -861,6 +880,16 @@ export function executeStagedImport(
         params.ifsc || "", params.salaryNotes || "", params.status || "Active", now, now
       );
     return Number(info.lastInsertRowid);
+  };
+
+  let autoIdSeq = 1;
+  const nextAutoEmployeeId = (): string => {
+    const existsStmt = db.prepare("SELECT 1 FROM hr_employee WHERE employee_id = ?");
+    while (true) {
+      const candidate = `EMP-${String(autoIdSeq).padStart(4, "0")}`;
+      autoIdSeq += 1;
+      if (!existsStmt.get(candidate)) return candidate;
+    }
   };
 
   db.transaction(() => {
@@ -898,27 +927,61 @@ export function executeStagedImport(
         const fname = rawFullName || `${rawFirst} ${rawLast}`.trim();
 
         if (importType === "employee_master") {
-          if (!eid || !fname) {
+          if (!fname) {
             skippedHere += 1;
-            warnings.push(
-              `Sheet '${sMeta.sheet_name}' row ${r + 1}: Skipped because ${!eid && !fname ? "Employee ID and Full Name are" : !eid ? "Employee ID is" : "Full Name is"} empty.`
-            );
+            warnings.push(`Sheet '${sMeta.sheet_name}' row ${r + 1}: Skipped because Staff Full Name is empty.`);
             continue;
           }
-          const existing = db.prepare("SELECT * FROM hr_employee WHERE employee_id = ?").get(eid) as Record<string, any> | undefined;
+          const fid = cleanText(rowData.faculty_id);
+          const findByIdOrFaculty = (val: string) => {
+            if (!val) return undefined;
+            const exact = db
+              .prepare("SELECT * FROM hr_employee WHERE employee_id = ? OR faculty_id = ? ORDER BY is_deleted ASC LIMIT 1")
+              .get(val, val) as Record<string, any> | undefined;
+            if (exact) return exact;
+            const trimmed = val.replace(/^0+/, "");
+            if (trimmed) {
+              const all = db.prepare("SELECT * FROM hr_employee ORDER BY is_deleted ASC").all() as Array<Record<string, any>>;
+              return all.find(
+                (e) => e.employee_id.replace(/^0+/, "") === trimmed || String(e.faculty_id || "").replace(/^0+/, "") === trimmed
+              );
+            }
+            return undefined;
+          };
           const dob = parseFlexibleDate(rowData.date_of_birth, defaultYear).start;
           const doj = parseFlexibleDate(rowData.date_of_joining, defaultYear).start;
+          const mobileTxt = cleanText(rowData.mobile_number);
+          let existing = findByIdOrFaculty(eid) || findByIdOrFaculty(fid);
+          if (!existing && !eid && !fid) {
+            const nameMatches = db
+              .prepare("SELECT * FROM hr_employee WHERE lower(trim(full_name)) = lower(?) ORDER BY is_deleted ASC, id ASC")
+              .all(fname) as Array<Record<string, any>>;
+            if (nameMatches.length === 1) {
+              existing = nameMatches[0];
+            } else if (nameMatches.length > 1) {
+              existing =
+                nameMatches.find(
+                  (e) =>
+                    (doj && e.date_of_joining === doj) ||
+                    (mobileTxt && e.mobile_number === mobileTxt)
+                ) || nameMatches[0];
+            }
+          }
           const rawStatus = cleanText(rowData.employee_status);
           const empStatus = ["Active", "On Notice", "Resigned", "Inactive"].includes(rawStatus) ? rawStatus : "";
+          const rawRank = cleanText(rowData.seniority_order);
+          const parsedRank = rawRank && Number(rawRank) > 0 && Number.isFinite(Number(rawRank)) ? Math.round(Number(rawRank)) : null;
 
           if (existing) {
             if (!overwriteExisting) {
               skippedHere += 1;
               warnings.push(
-                `Sheet '${sMeta.sheet_name}' row ${r + 1}: Employee '${eid} - ${fname}' already exists${existing.is_deleted ? " (in Recycle Bin)" : ""}. Check 'Confirm Overwrite Existing Matches' to update.`
+                `Sheet '${sMeta.sheet_name}' row ${r + 1}: Employee '${eid || existing.employee_id} - ${fname}' already exists${existing.is_deleted ? " (in Recycle Bin)" : ""}. Check 'Confirm Overwrite Existing Matches' to update.`
               );
               continue;
             }
+            const nextDesig = cleanText(rowData.designation);
+            const oldDesig = String(existing.designation || "").trim();
             db.prepare(
               `UPDATE hr_employee SET
                  full_name = ?,
@@ -953,6 +1016,7 @@ export function executeStagedImport(
                  other_experience_years = COALESCE(NULLIF(?, ''), other_experience_years),
                  employee_status = COALESCE(NULLIF(?, ''), employee_status),
                  reporting_manager = COALESCE(NULLIF(?, ''), reporting_manager),
+                 seniority_order = COALESCE(?, seniority_order),
                  ug_stream = COALESCE(NULLIF(?, ''), ug_stream),
                  ug_qualification = COALESCE(NULLIF(?, ''), ug_qualification),
                  ug_university = COALESCE(NULLIF(?, ''), ug_university),
@@ -973,7 +1037,7 @@ export function executeStagedImport(
                  is_deleted = 0, deleted_at = NULL, is_archived = 0, archived_at = NULL, updated_at = ?
                WHERE id = ?`
             ).run(
-              fname, cleanText(rowData.title), rawFirst, rawLast, cleanText(rowData.faculty_id), cleanText(rowData.department), cleanText(rowData.designation),
+              fname, cleanText(rowData.title), rawFirst, rawLast, fid, cleanText(rowData.department), nextDesig,
               dob, doj, cleanText(rowData.gender), cleanText(rowData.father_name), cleanText(rowData.religion), cleanText(rowData.caste), cleanText(rowData.category), cleanText(rowData.marital_status),
               cleanText(rowData.mobile_number), cleanText(rowData.emergency_contact_number),
               cleanText(rowData.personal_email), cleanText(rowData.college_email),
@@ -981,7 +1045,7 @@ export function executeStagedImport(
               cleanText(rowData.employment_type), cleanText(rowData.working_location),
               cleanText(rowData.previous_experience), cleanText(rowData.total_experience),
               cleanText(rowData.teaching_experience_years), cleanText(rowData.industry_experience_years), cleanText(rowData.research_experience_years), cleanText(rowData.other_experience_years),
-              empStatus, cleanText(rowData.reporting_manager),
+              empStatus, cleanText(rowData.reporting_manager), parsedRank,
               cleanText(rowData.ug_stream), cleanText(rowData.ug_qualification), cleanText(rowData.ug_university), cleanText(rowData.ug_passing_year),
               cleanText(rowData.pg_stream), cleanText(rowData.pg_qualification), cleanText(rowData.pg_university), cleanText(rowData.pg_passing_year),
               cleanText(rowData.additional_qualifications),
@@ -990,18 +1054,28 @@ export function executeStagedImport(
               cleanText(rowData.bank_name), cleanText(rowData.bank_branch), cleanText(rowData.ifsc_code),
               cleanText(rowData.salary_notes), now, existing.id
             );
+            if (nextDesig && nextDesig !== oldDesig) {
+              db.prepare(
+                `INSERT INTO hr_designationhistory (employee_id, previous_designation, new_designation, effective_date, reason, changed_by_id, changed_by_name, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+              ).run(existing.id, oldDesig, nextDesig, todayIso(), "Updated via Excel import", actor?.id ?? null, actor?.username || "", now);
+            }
             if (existing.is_deleted) {
               db.prepare(
                 `UPDATE hr_recyclebinitem SET is_restored = 1, restored_at = ?, restored_by_id = ?
-                 WHERE module_key = 'employees' AND object_id = ? AND is_restored = 0 AND is_permanently_deleted = 0`
+                 WHERE module_key = 'employees' AND object_pk = ? AND is_restored = 0 AND is_permanently_deleted = 0`
               ).run(now, actor?.id ?? null, String(existing.id));
             }
             importedHere += 1;
             rowsUpdated += 1;
           } else {
+            const assignedEid = eid || nextAutoEmployeeId();
+            if (!eid) {
+              messagesLog.push(`Row ${r + 1} (${fname}): No Employee/Faculty ID provided — assigned internal ID '${assignedEid}'.`);
+            }
             insertEmployeeRecord({
-              eid,
-              facultyId: cleanText(rowData.faculty_id),
+              eid: assignedEid,
+              facultyId: fid,
               fname,
               title: cleanText(rowData.title),
               first: rawFirst,
@@ -1032,6 +1106,7 @@ export function executeStagedImport(
               researchExp: cleanText(rowData.research_experience_years),
               otherExp: cleanText(rowData.other_experience_years),
               reportingManager: cleanText(rowData.reporting_manager),
+              seniorityOrder: parsedRank,
               ugStream: cleanText(rowData.ug_stream),
               ugQual: cleanText(rowData.ug_qualification),
               ugUniv: cleanText(rowData.ug_university),
