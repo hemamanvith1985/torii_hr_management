@@ -771,6 +771,24 @@ test("Django pbkdf2_sha256 compatibility & end-to-end HRMS workflows", async () 
     assert.equal(resOrderedReport.rows[0][1], "Blank ID New Joiner");
     assert.equal(resOrderedReport.rows[1][1], "Sample Veteran");
 
+    // Resigned employees must NOT reflect in Leave Management, Comp Off, or LOP active lists/summaries (while historical profile & resigned tracker stay intact)
+    const leavesAfterRes = await reqWithCookie(baseUrl, `/api/leaves?year=${new Date().getFullYear()}`, {}, cookie);
+    assert.equal(leavesAfterRes.status, 200);
+    assert.ok(!leavesAfterRes.json.balance_rows.some((r: any) => r.employee_pk === emp2.json.id));
+    assert.ok(!leavesAfterRes.json.all_employees.some((e: any) => e.id === emp2.json.id));
+    assert.ok(!leavesAfterRes.json.applications.some((a: any) => a.employee_id === emp2.json.id));
+    assert.ok(leavesAfterRes.json.balance_rows.some((r: any) => r.employee_pk === emp1.json.id));
+
+    const compOffAfterRes = await reqWithCookie(baseUrl, "/api/time-off/comp-off", {}, cookie);
+    assert.equal(compOffAfterRes.status, 200);
+    assert.ok(!compOffAfterRes.json.employees.some((e: any) => e.id === emp2.json.id));
+    assert.ok(!compOffAfterRes.json.summaries.some((s: any) => s.employee_pk === emp2.json.id));
+
+    const lopAfterRes = await reqWithCookie(baseUrl, `/api/time-off/lop?year=${new Date().getFullYear()}`, {}, cookie);
+    assert.equal(lopAfterRes.status, 200);
+    assert.ok(!lopAfterRes.json.employees.some((e: any) => e.id === emp2.json.id));
+    assert.ok(!lopAfterRes.json.summary_rows.some((s: any) => s.employee_pk === emp2.json.id));
+
     // Resignation Letter image upload, view/download & Recycle Bin file preservation
     const fakePng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
     const fdResLetter = new FormData();

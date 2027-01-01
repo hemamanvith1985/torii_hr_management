@@ -37,7 +37,7 @@ router.get("/", requireModuleAccess("attendance"), (req, res) => {
   const dept = String(req.query.department || "").trim();
   const q = String(req.query.q || "").trim();
 
-  let sql = `SELECT * FROM hr_employee WHERE is_deleted = 0 AND is_archived = 0 AND employee_status IN ('Active', 'On Notice')`;
+  let sql = `SELECT * FROM hr_employee WHERE is_deleted = 0 AND is_archived = 0 AND employee_status IN ('Active', 'On Notice') AND NOT EXISTS (SELECT 1 FROM hr_resignedemployee res_chk WHERE res_chk.employee_id = hr_employee.id)`;
   const args: any[] = [];
   if (dept) {
     sql += " AND lower(department) = lower(?)";

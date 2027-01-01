@@ -56,6 +56,12 @@ export function resolveEmployeeOrderClause(sortParam?: unknown, alias = ""): str
   return `ORDER BY ${col("full_name")} ASC, ${col("employee_id")} ASC`;
 }
 
+/** SQL predicate restricting results to active, non-deleted, non-archived, non-resigned employees. */
+export function activeEmployeeCondition(alias = ""): string {
+  const col = (name: string) => (alias ? `${alias}.${name}` : name);
+  return `${col("is_deleted")} = 0 AND ${col("is_archived")} = 0 AND ${col("employee_status")} = 'Active' AND NOT EXISTS (SELECT 1 FROM hr_resignedemployee res_chk WHERE res_chk.employee_id = ${col("id")})`;
+}
+
 /** Orders resigned records chronologically by earliest Last Working Date, then Resignation Date, with blanks last. */
 export function resolveResignedOrderClause(resAlias = "r", empAlias = "e"): string {
   const rc = (name: string) => (resAlias ? `${resAlias}.${name}` : name);

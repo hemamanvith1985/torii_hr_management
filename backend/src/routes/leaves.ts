@@ -21,7 +21,7 @@ import {
 } from "../services/recycleBin.js";
 import { logAudit, logRecordCorrection } from "../utils/audit.js";
 import { requireAdmin, requireModuleAccess } from "../utils/auth.js";
-import { resolveEmployeeOrderClause } from "../utils/employeeSort.js";
+import { activeEmployeeCondition, resolveEmployeeOrderClause } from "../utils/employeeSort.js";
 import { MONTH_NAMES, nowIso, round2, todayIso } from "../utils/format.js";
 
 const router = Router();
@@ -50,7 +50,7 @@ router.get("/", requireModuleAccess("leave"), (req, res) => {
   const empFilter = String(req.query.employee || "").trim();
   const typeFilter = String(req.query.leave_type || "").trim();
 
-  let empSql = "SELECT * FROM hr_employee WHERE is_deleted = 0 AND is_archived = 0";
+  let empSql = `SELECT * FROM hr_employee WHERE ${activeEmployeeCondition()}`;
   const empArgs: any[] = [];
   if (empFilter) {
     empSql += " AND (full_name LIKE ? OR employee_id LIKE ?)";
@@ -96,7 +96,7 @@ router.get("/", requireModuleAccess("leave"), (req, res) => {
     .prepare(
       `SELECT l.*, e.employee_id AS emp_code, e.full_name AS employee_name
        FROM hr_leaveapplication l JOIN hr_employee e ON e.id = l.employee_id
-       WHERE e.is_deleted = 0 AND ${appClauses.join(" AND ")}
+       WHERE ${activeEmployeeCondition("e")} AND ${appClauses.join(" AND ")}
        ORDER BY l.from_date DESC, l.id DESC LIMIT 200`
     )
     .all(...appArgs);
@@ -117,7 +117,7 @@ router.get("/", requireModuleAccess("leave"), (req, res) => {
     .prepare(
       `SELECT p.*, e.employee_id AS emp_code, e.full_name AS employee_name
        FROM hr_hourlypermission p JOIN hr_employee e ON e.id = p.employee_id
-       WHERE e.is_deleted = 0 AND ${permClauses.join(" AND ")}
+       WHERE ${activeEmployeeCondition("e")} AND ${permClauses.join(" AND ")}
        ORDER BY p.permission_date DESC, p.from_time DESC LIMIT 200`
     )
     .all(...permArgs) as Array<Record<string, any>>;
@@ -144,6 +144,7 @@ router.get("/", requireModuleAccess("leave"), (req, res) => {
     .prepare(
       `SELECT c.*, e.employee_id AS emp_code, e.full_name AS employee_name
        FROM hr_recordcorrection c LEFT JOIN hr_employee e ON e.id = c.employee_id
+       WHERE (c.employee_id IS NULL OR ${activeEmployeeCondition("e")})
        ORDER BY c.created_at DESC, c.id DESC LIMIT 60`
     )
     .all();
@@ -160,7 +161,7 @@ router.get("/", requireModuleAccess("leave"), (req, res) => {
     permission_summaries: permissionSummaries,
     corrections,
     all_employees: db
-      .prepare(`SELECT id, employee_id, full_name, date_of_joining FROM hr_employee WHERE is_deleted = 0 AND is_archived = 0 ${resolveEmployeeOrderClause()}`)
+      .prepare(`SELECT id, employee_id, full_name, date_of_joining FROM hr_employee WHERE ${activeEmployeeCondition()} ${resolveEmployeeOrderClause()}`)
       .all(),
     deleted_items: getModuleRecycleItems("leave"),
   });
