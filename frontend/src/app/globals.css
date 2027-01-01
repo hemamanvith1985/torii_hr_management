@@ -1609,9 +1609,11 @@ tr:hover td { background: var(--bg-table-hover); }
 
 /* Compact Import & Export Dropdown Buttons */
 .card:has(.torii-dropdown-wrap.is-open),
-.filter-bar:has(.torii-dropdown-wrap.is-open) {
+.filter-bar:has(.torii-dropdown-wrap.is-open),
+.table-responsive:has(.torii-dropdown-wrap.is-open) {
   position: relative;
   z-index: 45;
+  overflow: visible;
 }
 
 .torii-dropdown-group {
@@ -1662,6 +1664,10 @@ tr:hover td { background: var(--bg-table-hover); }
   flex-direction: column;
   gap: 2px;
   animation: toriiFadeIn 0.15s ease-out both;
+}
+
+.torii-dropdown-menu.is-compact {
+  min-width: 145px;
 }
 
 .torii-dropdown-item {

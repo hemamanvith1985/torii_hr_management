@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Pencil, Trash2 } from "lucide-react";
+import { ChevronDown, Pencil, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import { ConfirmActionModal } from "@/components/Modal";
@@ -21,7 +21,27 @@ export default function ResignedPage() {
   });
   const [editRec, setEditRec] = useState<any>(null);
   const [delRec, setDelRec] = useState<any>(null);
+  const [openActionId, setOpenActionId] = useState<number | null>(null);
   const [msg, setMsg] = useState<{ type: "success" | "danger"; text: string } | null>(null);
+
+  useEffect(() => {
+    if (openActionId === null) return;
+    const handleOutside = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest("[data-row-action-menu]")) {
+        setOpenActionId(null);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenActionId(null);
+    };
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleEsc);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleEsc);
+    };
+  }, [openActionId]);
 
   const load = useCallback(async () => {
     setData(await apiFetch(`/api/hr-admin/resigned${q ? `?q=${encodeURIComponent(q)}` : ""}`));
@@ -109,29 +129,89 @@ export default function ResignedPage() {
         </div>
         <div className="table-responsive">
           <table>
-            <thead><tr><th>Emp ID</th><th>Name</th><th>Dept / Desig</th><th>DOJ</th><th>LWD</th><th>Duration</th><th>Handover</th><th>F&amp;F</th><th>Remarks</th>{user?.is_admin && <th>Actions</th>}</tr></thead>
+            <thead>
+              <tr>
+                <th>Employee ID</th>
+                <th>Employee Name</th>
+                <th>Department</th>
+                <th>Designation</th>
+                <th>Date of Joining</th>
+                <th>Last Working Date</th>
+                <th>Service Duration</th>
+                <th>Handover</th>
+                <th>F&amp;F Settlement</th>
+                <th>Remarks</th>
+                {user?.is_admin && <th style={{ textAlign: "center" }}>Actions</th>}
+              </tr>
+            </thead>
             <tbody>
-              {(data?.resigned_records || []).map((r: any) => (
-                <tr key={r.id}>
-                  <td><strong>{r.emp_code}</strong></td>
-                  <td>{r.employee_name}</td>
-                  <td>{r.department || "—"} / {r.designation || "—"}</td>
-                  <td>{fmtDate(r.date_of_joining)}</td>
-                  <td>{fmtDate(r.last_working_date)}</td>
-                  <td>{r.total_employment_duration}</td>
-                  <td><span className="badge">{r.handover_status}</span></td>
-                  <td><span className="badge">{r.fnf_settlement_status}</span></td>
-                  <td>{r.remarks || "—"}</td>
-                  {user?.is_admin && (
-                    <td style={{ whiteSpace: "nowrap" }}>
-                      <div className="action-group">
-                        <button type="button" className="btn btn-outline btn-sm" onClick={() => setEditRec({ ...r })}><Pencil size={13} /> Edit</button>
-                        <button type="button" className="btn btn-danger btn-sm" onClick={() => setDelRec(r)}><Trash2 size={13} /> Delete</button>
-                      </div>
-                    </td>
-                  )}
+              {(data?.resigned_records || []).map((r: any) => {
+                const menuOpen = openActionId === r.id;
+                return (
+                  <tr key={r.id}>
+                    <td><strong>{r.emp_code}</strong></td>
+                    <td>{r.employee_name}</td>
+                    <td>{r.department || "—"}</td>
+                    <td>{r.designation || "—"}</td>
+                    <td style={{ whiteSpace: "nowrap" }}>{fmtDate(r.date_of_joining)}</td>
+                    <td style={{ whiteSpace: "nowrap" }}>{fmtDate(r.last_working_date)}</td>
+                    <td style={{ whiteSpace: "nowrap" }}>{r.total_employment_duration}</td>
+                    <td><span className="badge">{r.handover_status}</span></td>
+                    <td><span className="badge">{r.fnf_settlement_status}</span></td>
+                    <td>{r.remarks || "—"}</td>
+                    {user?.is_admin && (
+                      <td style={{ textAlign: "center", whiteSpace: "nowrap" }}>
+                        <div
+                          data-row-action-menu
+                          className={`torii-dropdown-wrap${menuOpen ? " is-open" : ""}`}
+                        >
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm torii-dropdown-btn"
+                            aria-expanded={menuOpen}
+                            aria-haspopup="menu"
+                            onClick={() => setOpenActionId(menuOpen ? null : r.id)}
+                          >
+                            Actions <ChevronDown size={13} className="torii-dropdown-chevron" />
+                          </button>
+                          {menuOpen && (
+                            <div className="torii-dropdown-menu is-compact" role="menu">
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className="torii-dropdown-item"
+                                onClick={() => {
+                                  setOpenActionId(null);
+                                  setEditRec({ ...r });
+                                }}
+                              >
+                                <Pencil size={13} /> Edit
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className="torii-dropdown-item"
+                                style={{ color: "var(--danger)" }}
+                                onClick={() => {
+                                  setOpenActionId(null);
+                                  setDelRec(r);
+                                }}
+                              >
+                                <Trash2 size={13} /> Delete
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
+              {(data?.resigned_records || []).length === 0 && (
+                <tr>
+                  <td colSpan={user?.is_admin ? 11 : 10}>No resigned employee records found.</td>
                 </tr>
-              ))}
+              )}
             </tbody>
           </table>
         </div>

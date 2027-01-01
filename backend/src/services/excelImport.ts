@@ -5,8 +5,10 @@ import * as XLSX from "xlsx";
 import { getDb, getPaths } from "../db/connection.js";
 import type { AuthUserSummary } from "../utils/audit.js";
 import { logAudit } from "../utils/audit.js";
-import { MONTH_NAMES, nowIso, parseDec, round2, toIsoDate, todayIso } from "../utils/format.js";
+import { resolveEmployeeOrderClause } from "../utils/employeeSort.js";
+import { MONTH_NAMES, fmtDateDisplay, nowIso, parseDec, round2, toIsoDate, todayIso } from "../utils/format.js";
 import { syncAttendanceSideEffects, syncLeaveApplicationLopSideEffects } from "./leaveEngine.js";
+import { computeEmploymentDuration } from "./reports.js";
 
 const MONTH_NAME_MAP: Record<string, number> = {
   jan: 1, january: 1,
@@ -452,7 +454,8 @@ function autoMapColumns(headers: string[], sheetType: string): Record<string, st
       else if (hl.includes("manager")) mapping[colKey] = "reporting_manager";
       else mapping[colKey] = "";
     } else if (sheetType === "resigned_employees") {
-      if (hl.includes("employee id") || hl.includes("emp id") || hl.includes("faculty id")) mapping[colKey] = "employee_id";
+      if (hl.includes("service duration") || hl === "duration") mapping[colKey] = "";
+      else if (hl.includes("employee id") || hl.includes("emp id") || hl.includes("faculty id")) mapping[colKey] = "employee_id";
       else if (hl.includes("name")) mapping[colKey] = "full_name";
       else if (hl.includes("designation")) mapping[colKey] = "designation";
       else if (hl.includes("department")) mapping[colKey] = "department";
@@ -1158,17 +1161,22 @@ export function executeStagedImport(
             db.prepare(
               `UPDATE hr_resignedemployee SET resignation_date = COALESCE(?, resignation_date), last_working_date = COALESCE(?, last_working_date),
                notice_period_served = COALESCE(NULLIF(?, ''), notice_period_served), reason_for_resignation = COALESCE(NULLIF(?, ''), reason_for_resignation),
+               handover_status = COALESCE(NULLIF(?, ''), handover_status), fnf_settlement_status = COALESCE(NULLIF(?, ''), fnf_settlement_status),
                remarks = COALESCE(NULLIF(?, ''), remarks), updated_at = ? WHERE id = ?`
-            ).run(resDt, lwd, String(rowData.notice_period_served || ""), String(rowData.reason_for_resignation || ""), String(rowData.remarks || ""), now, existRes.id);
+            ).run(
+              resDt, lwd, String(rowData.notice_period_served || ""), String(rowData.reason_for_resignation || ""),
+              cleanText(rowData.handover_status), cleanText(rowData.fnf_settlement_status),
+              cleanText(rowData.remarks), now, existRes.id
+            );
           } else {
             db.prepare(
               `INSERT INTO hr_resignedemployee (employee_id, resignation_date, last_working_date, notice_period_served, reason_for_resignation, handover_status, assets_returned, experience_letter_status, relieving_letter_status, fnf_settlement_status, remarks, created_at, updated_at)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
             ).run(
               emp.id, resDt, lwd, String(rowData.notice_period_served || ""), String(rowData.reason_for_resignation || ""),
-              String(rowData.handover_status || "Pending"), String(rowData.assets_returned || "Pending"),
-              String(rowData.experience_letter_status || "Pending"), String(rowData.relieving_letter_status || "Pending"),
-              String(rowData.fnf_settlement_status || "Pending"), String(rowData.remarks || ""), now, now
+              cleanText(rowData.handover_status) || "Pending", cleanText(rowData.assets_returned) || "Pending",
+              cleanText(rowData.experience_letter_status) || "Pending", cleanText(rowData.relieving_letter_status) || "Pending",
+              cleanText(rowData.fnf_settlement_status) || "Pending", cleanText(rowData.remarks), now, now
             );
           }
           db.prepare("UPDATE hr_employee SET employee_status = 'Resigned', updated_at = ? WHERE id = ?").run(now, emp.id);
@@ -1384,12 +1392,42 @@ export function generateModuleTemplate(moduleKey: string): { title: string; head
         headers: ["Employee ID", "Employee Name", "Date", "Number of LOP Days", "Reason", "Remarks"],
         rows: [["001", "Aarav Mehta", "2026-12-15", "1", "Unpaid Leave", ""]],
       };
-    case "resigned":
+    case "resigned": {
+      const db = getDb();
+      const resignedRows = db
+        .prepare(
+          `SELECT r.*, e.employee_id AS emp_code, e.full_name, e.department, e.designation, e.date_of_joining
+           FROM hr_resignedemployee r JOIN hr_employee e ON e.id = r.employee_id
+           WHERE e.is_deleted = 0 ${resolveEmployeeOrderClause(undefined, "e")}`
+        )
+        .all() as Array<Record<string, any>>;
+      const headers = [
+        "Employee ID", "Employee Name", "Department", "Designation", "Date of Joining",
+        "Last Working Date", "Service Duration", "Handover", "F&F Settlement", "Remarks",
+      ];
+      const rows = resignedRows.length
+        ? resignedRows.map((r) => [
+            r.emp_code,
+            r.full_name,
+            r.department || "—",
+            r.designation || "—",
+            fmtDateDisplay(r.date_of_joining),
+            fmtDateDisplay(r.last_working_date),
+            computeEmploymentDuration(r.date_of_joining, r.last_working_date),
+            r.handover_status || "Pending",
+            r.fnf_settlement_status || "Pending",
+            r.remarks || "—",
+          ])
+        : [[
+            "1001", "Sample Resigned Staff", "Torii Minds", "Executive", "15 December 2025",
+            "05 December 2026", "0 Years 11 Months", "Pending", "Pending", "",
+          ]];
       return {
         title: "Resigned Employees Template",
-        headers: ["Employee ID", "Employee Name", "Department", "Designation", "Date of Joining", "Resignation Date", "Last Working Date", "Notice Period Served", "F&F Settlement Status"],
-        rows: [["002", "Priya Sharma", "HR", "Executive", "2024-01-10", "2026-11-01", "2026-11-30", "30 Days", "Completed"]],
+        headers,
+        rows,
       };
+    }
     case "salary":
       return {
         title: "Salary Details Template",

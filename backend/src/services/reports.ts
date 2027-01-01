@@ -497,22 +497,26 @@ export function generateReportDataset(reportKey: string, params: ReportFilterPar
     const items = db
       .prepare(
         `SELECT r.*, e.employee_id AS emp_code, e.full_name, e.department, e.designation, e.date_of_joining
-         FROM hr_resignedemployee r JOIN hr_employee e ON e.id = r.employee_id ${where} ORDER BY r.last_working_date DESC`
+         FROM hr_resignedemployee r JOIN hr_employee e ON e.id = r.employee_id ${where ? `${where} AND e.is_deleted = 0` : "WHERE e.is_deleted = 0"} ${resolveEmployeeOrderClause(undefined, "e")}`
       )
       .all(...args) as Array<any>;
     return {
       title: "Resigned Employee Report",
       headers: [
         "Employee ID", "Employee Name", "Department", "Designation", "Date of Joining",
-        "Resignation Date", "Last Working Date", "Duration", "Notice Period", "Handover",
-        "Assets Returned", "Experience Letter", "Relieving Letter", "F&F Status", "Remarks",
+        "Last Working Date", "Service Duration", "Handover", "F&F Settlement", "Remarks",
       ],
       rows: items.map((r) => [
-        r.emp_code, r.full_name, r.department || "—", r.designation || "—",
-        fmtDateDisplay(r.date_of_joining), fmtDateDisplay(r.resignation_date), fmtDateDisplay(r.last_working_date),
-        computeEmploymentDuration(r.date_of_joining, r.last_working_date), r.notice_period_served || "—",
-        r.handover_status, r.assets_returned, r.experience_letter_status, r.relieving_letter_status,
-        r.fnf_settlement_status, r.remarks || "",
+        r.emp_code,
+        r.full_name,
+        r.department || "—",
+        r.designation || "—",
+        fmtDateDisplay(r.date_of_joining),
+        fmtDateDisplay(r.last_working_date),
+        computeEmploymentDuration(r.date_of_joining, r.last_working_date),
+        r.handover_status || "Pending",
+        r.fnf_settlement_status || "Pending",
+        r.remarks || "—",
       ]),
     };
   }

@@ -677,6 +677,39 @@ test("Django pbkdf2_sha256 compatibility & end-to-end HRMS workflows", async () 
     assert.equal(listAfterBlank.json.employees[0].faculty_id, "");
     assert.equal(listAfterBlank.json.employees[0].designation, "Associate Trainer");
 
+    // Resigned Employees template matches exact 10-column tracker format & reflects live resigned records
+    const markRes = await reqWithCookie(
+      baseUrl,
+      "/api/hr-admin/resigned",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          employee_pk: emp2.json.id,
+          resignation_date: "2026-11-01",
+          last_working_date: "2026-12-01",
+          handover_status: "Completed",
+          fnf_settlement_status: "Pending",
+          remarks: "Notice served",
+        }),
+      },
+      cookie
+    );
+    assert.equal(markRes.status, 200);
+    const { generateModuleTemplate } = await import("../src/services/excelImport.js");
+    const resTpl = generateModuleTemplate("resigned");
+    assert.deepEqual(resTpl.headers, [
+      "Employee ID", "Employee Name", "Department", "Designation", "Date of Joining",
+      "Last Working Date", "Service Duration", "Handover", "F&F Settlement", "Remarks",
+    ]);
+    assert.equal(resTpl.rows.length, 1);
+    assert.equal(resTpl.rows[0][0], "0007");
+    assert.equal(resTpl.rows[0][1], "Sample Veteran");
+    assert.equal(resTpl.rows[0][2], "TORII");
+    assert.equal(resTpl.rows[0][3], "Lead");
+    assert.equal(resTpl.rows[0][7], "Completed");
+    assert.equal(resTpl.rows[0][8], "Pending");
+    assert.equal(resTpl.rows[0][9], "Notice served");
+
     // Bulk delete security check: blocked without Admin password (403), succeeds with valid password + creates Safety backup
     const blockedEmpBulk = await reqWithCookie(
       baseUrl,
