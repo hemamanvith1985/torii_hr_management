@@ -14,6 +14,17 @@ import { nowIso, todayIso } from "../utils/format.js";
 const router = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
 const ALLOWED_DOC_EXTS = new Set([".pdf", ".jpg", ".jpeg", ".png", ".doc", ".docx", ".xls", ".xlsx", ".txt"]);
+const RESIGNATION_LETTER_MIME: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".jfif": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+  ".bmp": "image/bmp",
+  ".pdf": "application/pdf",
+};
+const ALLOWED_RESIGNATION_LETTER_EXTS = new Set(Object.keys(RESIGNATION_LETTER_MIME));
 
 // RESIGNED EMPLOYEES
 router.get("/resigned", requireModuleAccess("resigned"), (req, res) => {
@@ -53,8 +64,8 @@ router.post("/resigned", requireAdmin, upload.single("resignation_letter"), (req
   let newOrigName = "";
   if (req.file) {
     const ext = path.extname(req.file.originalname).toLowerCase();
-    if (!ALLOWED_DOC_EXTS.has(ext)) {
-      res.status(400).json({ error: `Unsupported file type '${ext}'. Upload JPG, PNG, WEBP, GIF, or PDF.` });
+    if (!ALLOWED_RESIGNATION_LETTER_EXTS.has(ext)) {
+      res.status(400).json({ error: `Unsupported file type '${ext}'. Upload PNG, JPG, JPEG, WEBP, GIF, BMP, or PDF.` });
       return;
     }
     newStoredName = `${crypto.randomBytes(12).toString("hex")}${ext}`;
@@ -119,8 +130,8 @@ router.put("/resigned/:id", requireAdmin, upload.single("resignation_letter"), (
   const removeLetter = String(b.remove_resignation_letter || "") === "true" || b.remove_resignation_letter === true;
   if (req.file) {
     const ext = path.extname(req.file.originalname).toLowerCase();
-    if (!ALLOWED_DOC_EXTS.has(ext)) {
-      res.status(400).json({ error: `Unsupported file type '${ext}'. Upload JPG, PNG, WEBP, GIF, or PDF.` });
+    if (!ALLOWED_RESIGNATION_LETTER_EXTS.has(ext)) {
+      res.status(400).json({ error: `Unsupported file type '${ext}'. Upload PNG, JPG, JPEG, WEBP, GIF, BMP, or PDF.` });
       return;
     }
     storedFile = `${crypto.randomBytes(12).toString("hex")}${ext}`;
@@ -181,6 +192,13 @@ router.get("/resigned/:id/letter", requireModuleAccess("resigned"), (req, res) =
     res.download(target, filename);
     return;
   }
+  const ext = path.extname(row.resignation_letter_filename).toLowerCase();
+  res.setHeader("X-Frame-Options", "SAMEORIGIN");
+  res.setHeader("Cache-Control", "no-store");
+  if (RESIGNATION_LETTER_MIME[ext]) {
+    res.type(RESIGNATION_LETTER_MIME[ext]);
+  }
+  res.setHeader("Content-Disposition", `inline; filename="${filename.replace(/["\r\n]/g, "_")}"`);
   res.sendFile(target);
 });
 

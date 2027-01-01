@@ -347,14 +347,14 @@ export default function ResignedPage() {
               </div>
               {String(viewLetterRec.resignation_letter_filename || "").toLowerCase().endsWith(".pdf") ? (
                 <iframe
-                  src={`/api/hr-admin/resigned/${viewLetterRec.id}/letter`}
+                  src={`/api/hr-admin/resigned/${viewLetterRec.id}/letter?v=${encodeURIComponent(viewLetterRec.updated_at || "")}`}
                   title="Resignation Letter PDF"
                   style={{ width: "100%", height: 440, border: "1px solid var(--border)", borderRadius: 8 }}
                 />
               ) : (
                 <div style={{ textAlign: "center", maxHeight: 480, overflow: "auto", border: "1px solid var(--border)", borderRadius: 8, padding: 8 }}>
                   <img
-                    src={`/api/hr-admin/resigned/${viewLetterRec.id}/letter`}
+                    src={`/api/hr-admin/resigned/${viewLetterRec.id}/letter?v=${encodeURIComponent(viewLetterRec.updated_at || "")}`}
                     alt={`Resignation Letter - ${viewLetterRec.employee_name}`}
                     style={{ maxWidth: "100%", maxHeight: 450, objectFit: "contain", borderRadius: 4 }}
                   />
@@ -362,6 +362,14 @@ export default function ResignedPage() {
               )}
             </div>
             <div className="torii-modal-footer">
+              <a
+                href={`/api/hr-admin/resigned/${viewLetterRec.id}/letter?v=${encodeURIComponent(viewLetterRec.updated_at || "")}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-outline btn-sm"
+              >
+                <Eye size={13} /> Open in New Tab
+              </a>
               <a
                 href={`/api/hr-admin/resigned/${viewLetterRec.id}/letter?download=1`}
                 className="btn btn-primary btn-sm"

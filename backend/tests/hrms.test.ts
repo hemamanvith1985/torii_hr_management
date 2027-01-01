@@ -777,6 +777,8 @@ test("Django pbkdf2_sha256 compatibility & end-to-end HRMS workflows", async () 
     assert.equal(listWithLetter.json.resigned_records[0].resignation_letter_original_name, "resignation_scan.png");
     const getLetterRes = await fetch(`${baseUrl}/api/hr-admin/resigned/${markEarlierRes.json.id}/letter`, { headers: { cookie } });
     assert.equal(getLetterRes.status, 200);
+    assert.equal(getLetterRes.headers.get("x-frame-options"), "SAMEORIGIN");
+    assert.match(String(getLetterRes.headers.get("content-type") || ""), /image\/png/);
     const letterBytes = Buffer.from(await getLetterRes.arrayBuffer());
     assert.deepEqual(letterBytes, fakePng);
 
