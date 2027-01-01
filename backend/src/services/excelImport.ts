@@ -460,7 +460,7 @@ function autoMapColumns(headers: string[], sheetType: string): Record<string, st
       else if (hl.includes("designation")) mapping[colKey] = "designation";
       else if (hl.includes("department")) mapping[colKey] = "department";
       else if (hl.includes("joining") || hl === "doj") mapping[colKey] = "date_of_joining";
-      else if (hl.includes("resignation")) mapping[colKey] = "resignation_date";
+      else if (hl.includes("resignation") || hl.includes("resigned date") || hl === "resigned") mapping[colKey] = "resignation_date";
       else if (hl.includes("relieving letter")) mapping[colKey] = "relieving_letter_status";
       else if (hl.includes("last working") || hl.includes("reliev")) mapping[colKey] = "last_working_date";
       else if (hl.includes("notice")) mapping[colKey] = "notice_period_served";
@@ -1412,15 +1412,14 @@ export function generateModuleTemplate(moduleKey: string): {
         )
         .all() as Array<Record<string, any>>;
       const headers = [
-        "Employee ID", "Employee Name", "Department", "Designation", "Date of Joining",
-        "Resignation Date", "Last Working Date", "Notice Period Served", "Service Duration",
-        "Handover", "Assets Returned", "Experience Letter", "Relieving Letter", "F&F Settlement", "Remarks",
+        "Employee ID", "Employee Name", "Designation", "Date of Joining",
+        "Resigned Date", "Last Working Date", "Notice Period Served", "Service Duration",
+        "Handover Status", "Assets Returned", "Experience Letter", "Relieving Letter",
       ];
       const rows = resignedRows.length
         ? resignedRows.map((r) => [
             r.emp_code,
             r.full_name,
-            r.department || "",
             r.designation || "",
             r.date_of_joining ? fmtDateDisplay(r.date_of_joining) : "",
             r.resignation_date ? fmtDateDisplay(r.resignation_date) : "",
@@ -1431,24 +1430,21 @@ export function generateModuleTemplate(moduleKey: string): {
             r.assets_returned || "Pending",
             r.experience_letter_status || "Pending",
             r.relieving_letter_status || "Pending",
-            r.fnf_settlement_status || "Pending",
-            r.remarks || "",
           ])
         : [[
-            "1001", "Sample Resigned Staff", "Torii Minds", "Executive", "15 December 2025",
+            "1001", "Sample Resigned Staff", "Executive", "15 December 2025",
             "05 November 2026", "05 December 2026", "30 Days", "0 Years 11 Months",
-            "Pending", "Pending", "Pending", "Pending", "Pending", "",
+            "Pending", "Pending", "Pending", "Pending",
           ]];
       return {
         title: "Resigned Employees Template",
         headers,
         rows,
         dropdowns: {
-          9: ["Pending", "In Progress", "Completed", "Not Applicable"],
-          10: ["Pending", "Yes", "No", "Partial", "Not Applicable"],
+          8: ["Pending", "In Progress", "Completed", "Not Applicable"],
+          9: ["Pending", "Yes", "No", "Partial", "Not Applicable"],
+          10: ["Pending", "Issued", "Not Applicable"],
           11: ["Pending", "Issued", "Not Applicable"],
-          12: ["Pending", "Issued", "Not Applicable"],
-          13: ["Pending", "In Progress", "Completed", "On Hold"],
         },
       };
     }

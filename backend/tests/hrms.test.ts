@@ -704,42 +704,40 @@ test("Django pbkdf2_sha256 compatibility & end-to-end HRMS workflows", async () 
     const ExcelJS = (await import("exceljs")).default;
     const resTpl = generateModuleTemplate("resigned");
     assert.deepEqual(resTpl.headers, [
-      "Employee ID", "Employee Name", "Department", "Designation", "Date of Joining",
-      "Resignation Date", "Last Working Date", "Notice Period Served", "Service Duration",
-      "Handover", "Assets Returned", "Experience Letter", "Relieving Letter", "F&F Settlement", "Remarks",
+      "Employee ID", "Employee Name", "Designation", "Date of Joining",
+      "Resigned Date", "Last Working Date", "Notice Period Served", "Service Duration",
+      "Handover Status", "Assets Returned", "Experience Letter", "Relieving Letter",
     ]);
     assert.equal(resTpl.rows.length, 1);
     assert.equal(resTpl.rows[0][0], "0007");
     assert.equal(resTpl.rows[0][1], "Sample Veteran");
-    assert.equal(resTpl.rows[0][2], "TORII");
-    assert.equal(resTpl.rows[0][3], "Lead");
-    assert.equal(resTpl.rows[0][7], "30 Days");
-    assert.equal(resTpl.rows[0][9], "Completed");
-    assert.equal(resTpl.rows[0][10], "Yes");
-    assert.equal(resTpl.rows[0][11], "Issued");
-    assert.equal(resTpl.rows[0][12], "Pending");
-    assert.equal(resTpl.rows[0][13], "Pending");
-    assert.equal(resTpl.rows[0][14], "Notice served");
+    assert.equal(resTpl.rows[0][2], "Lead");
+    assert.equal(resTpl.rows[0][6], "30 Days");
+    assert.equal(resTpl.rows[0][8], "Completed");
+    assert.equal(resTpl.rows[0][9], "Yes");
+    assert.equal(resTpl.rows[0][10], "Issued");
+    assert.equal(resTpl.rows[0][11], "Pending");
 
     const tplBuf = await buildResTplExcel(resTpl.title, resTpl.headers, resTpl.rows, resTpl.dropdowns);
     const resWb = new ExcelJS.Workbook();
     await resWb.xlsx.load(tplBuf as any);
     const resWs = resWb.worksheets[0];
-    assert.equal(resWs.getCell(5, 10).dataValidation?.formulae?.[0], '"Pending,In Progress,Completed,Not Applicable"');
-    assert.equal(resWs.getCell(5, 11).dataValidation?.formulae?.[0], '"Pending,Yes,No,Partial,Not Applicable"');
+    assert.equal(resWs.getCell(5, 9).dataValidation?.formulae?.[0], '"Pending,In Progress,Completed,Not Applicable"');
+    assert.equal(resWs.getCell(5, 10).dataValidation?.formulae?.[0], '"Pending,Yes,No,Partial,Not Applicable"');
+    assert.equal(resWs.getCell(5, 11).dataValidation?.formulae?.[0], '"Pending,Issued,Not Applicable"');
     assert.equal(resWs.getCell(5, 12).dataValidation?.formulae?.[0], '"Pending,Issued,Not Applicable"');
-    assert.equal(resWs.getCell(5, 13).dataValidation?.formulae?.[0], '"Pending,Issued,Not Applicable"');
-    assert.equal(resWs.getCell(5, 14).dataValidation?.formulae?.[0], '"Pending,In Progress,Completed,On Hold"');
 
-    // Re-importing the downloaded resigned template preserves Relieving Letter vs Last Working Date mapping
+    // Re-importing the downloaded resigned template preserves Resigned Date & Relieving Letter mappings
     const fdResTpl = new FormData();
     fdResTpl.append("excel_file", new Blob([new Uint8Array(tplBuf)]), "torii_resigned_template.xlsx");
     fdResTpl.append("forced_type", "resigned_employees");
     const resReimportAnalyze = await reqWithCookie(baseUrl, "/api/import-export/analyze", { method: "POST", body: fdResTpl }, cookie);
     assert.equal(resReimportAnalyze.status, 200);
     const analyzedResSheet = resReimportAnalyze.json.sheets[0];
-    assert.equal(analyzedResSheet.mapping["6"], "last_working_date");
-    assert.equal(analyzedResSheet.mapping["12"], "relieving_letter_status");
+    assert.equal(analyzedResSheet.mapping["4"], "resignation_date");
+    assert.equal(analyzedResSheet.mapping["5"], "last_working_date");
+    assert.equal(analyzedResSheet.mapping["8"], "handover_status");
+    assert.equal(analyzedResSheet.mapping["11"], "relieving_letter_status");
 
     // Adding an earlier resigned employee (2025-10-31) orders chronologically before 2026-12-01 in tracker, template & report
     const markEarlierRes = await reqWithCookie(
