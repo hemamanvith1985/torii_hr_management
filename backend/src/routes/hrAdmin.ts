@@ -30,6 +30,7 @@ const ALLOWED_RESIGNATION_LETTER_EXTS = new Set(Object.keys(RESIGNATION_LETTER_M
 router.get("/resigned", requireModuleAccess("resigned"), (req, res) => {
   const db = getDb();
   const q = String(req.query.q || "").trim();
+  const department = String(req.query.department || "").trim();
   let sql = `SELECT r.*, e.employee_id AS emp_code, e.full_name AS employee_name, e.department, e.designation, e.date_of_joining
              FROM hr_resignedemployee r JOIN hr_employee e ON e.id = r.employee_id WHERE e.is_deleted = 0`;
   const args: any[] = [];
@@ -37,14 +38,29 @@ router.get("/resigned", requireModuleAccess("resigned"), (req, res) => {
     sql += " AND (e.full_name LIKE ? OR e.employee_id LIKE ?)";
     args.push(`%${q}%`, `%${q}%`);
   }
+  if (department) {
+    sql += " AND lower(TRIM(e.department)) = lower(?)";
+    args.push(department);
+  }
   sql += ` ${resolveResignedOrderClause("r", "e")}`;
   const rows = (db.prepare(sql).all(...args) as Array<Record<string, any>>).map((r) => ({
     ...r,
     total_employment_duration: computeEmploymentDuration(r.date_of_joining, r.last_working_date),
   }));
+  const departments = (
+    db
+      .prepare(
+        `SELECT DISTINCT TRIM(e.department) AS dept
+         FROM hr_resignedemployee r JOIN hr_employee e ON e.id = r.employee_id
+         WHERE e.is_deleted = 0 AND TRIM(COALESCE(e.department, '')) != ''
+         ORDER BY dept ASC`
+      )
+      .all() as Array<{ dept: string }>
+  ).map((d) => d.dept);
 
   res.json({
     resigned_records: rows,
+    departments,
     employees: db.prepare(`SELECT id, employee_id, full_name FROM hr_employee WHERE is_deleted = 0 AND is_archived = 0 ${resolveEmployeeOrderClause()}`).all(),
     deleted_items: getModuleRecycleItems("resigned"),
   });

@@ -14,6 +14,7 @@ export default function ResignedPage() {
   const { user, refreshAuth } = useAuth();
   const [data, setData] = useState<any>(null);
   const [q, setQ] = useState("");
+  const [department, setDepartment] = useState("");
   const [form, setForm] = useState({
     employee_pk: "", resignation_date: "", last_working_date: "", notice_period_served: "",
     reason_for_resignation: "", handover_status: "Pending", assets_returned: "Pending",
@@ -48,9 +49,18 @@ export default function ResignedPage() {
     };
   }, [openActionId]);
 
+  const exportQueryParams = new URLSearchParams();
+  if (q) exportQueryParams.set("q", q);
+  if (department) exportQueryParams.set("department", department);
+  const exportQuery = exportQueryParams.toString();
+
   const load = useCallback(async () => {
-    setData(await apiFetch(`/api/hr-admin/resigned${q ? `?q=${encodeURIComponent(q)}` : ""}`));
-  }, [q]);
+    const params = new URLSearchParams();
+    if (q) params.set("q", q);
+    if (department) params.set("department", department);
+    const qs = params.toString();
+    setData(await apiFetch(`/api/hr-admin/resigned${qs ? `?${qs}` : ""}`));
+  }, [q, department]);
 
   useEffect(() => { if (user) void load(); }, [user, load]);
 
@@ -114,6 +124,13 @@ export default function ResignedPage() {
 
       <div className="filter-bar">
         <div className="field"><label>Search Employee</label><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name or ID..." /></div>
+        <div className="field">
+          <label>Department</label>
+          <select value={department} onChange={(e) => setDepartment(e.target.value)} aria-label="Filter by Department">
+            <option value="">All Departments</option>
+            {(data?.departments || []).map((d: string) => <option key={d} value={d}>{d}</option>)}
+          </select>
+        </div>
       </div>
 
       {user?.is_admin && (
@@ -160,7 +177,7 @@ export default function ResignedPage() {
       <div className="card">
         <div className="card-header">
           <h2 className="card-title">Resigned Employees Exit Tracker</h2>
-          <ModuleExcelTools moduleKey="resigned" exportQuery={q ? `q=${encodeURIComponent(q)}` : ""} />
+          <ModuleExcelTools moduleKey="resigned" exportQuery={exportQuery} />
         </div>
         <div className="table-responsive">
           <table>

@@ -760,6 +760,10 @@ test("Django pbkdf2_sha256 compatibility & end-to-end HRMS workflows", async () 
     const resOrderedList = await reqWithCookie(baseUrl, "/api/hr-admin/resigned", {}, cookie);
     assert.equal(resOrderedList.json.resigned_records[0].last_working_date, "2025-10-31");
     assert.equal(resOrderedList.json.resigned_records[1].last_working_date, "2026-12-01");
+    assert.ok(resOrderedList.json.departments.includes("TORII"));
+    const resDeptFiltered = await reqWithCookie(baseUrl, "/api/hr-admin/resigned?department=TORII", {}, cookie);
+    assert.equal(resDeptFiltered.status, 200);
+    assert.ok(resDeptFiltered.json.resigned_records.every((r: any) => String(r.department).toLowerCase() === "torii"));
     const resOrderedTpl = generateModuleTemplate("resigned");
     assert.equal(resOrderedTpl.rows[0][1], "Blank ID New Joiner");
     assert.equal(resOrderedTpl.rows[1][1], "Sample Veteran");
