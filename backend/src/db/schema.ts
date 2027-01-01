@@ -266,6 +266,8 @@ export function ensureSchemaAndDefaults(db: Database.Database): void {
       experience_letter_status TEXT NOT NULL DEFAULT 'Pending',
       relieving_letter_status TEXT NOT NULL DEFAULT 'Pending',
       fnf_settlement_status TEXT NOT NULL DEFAULT 'Pending',
+      resignation_letter_filename TEXT NOT NULL DEFAULT '',
+      resignation_letter_original_name TEXT NOT NULL DEFAULT '',
       remarks TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
@@ -455,6 +457,8 @@ export function ensureSchemaAndDefaults(db: Database.Database): void {
   addColumnIfMissing(db, "hr_compoffrecord", "purpose_of_work", "TEXT NOT NULL DEFAULT ''");
   addColumnIfMissing(db, "hr_calendarday", "holiday_type", "TEXT NOT NULL DEFAULT 'Company Holiday'");
   addColumnIfMissing(db, "hr_calendarday", "remarks", "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing(db, "hr_resignedemployee", "resignation_letter_filename", "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing(db, "hr_resignedemployee", "resignation_letter_original_name", "TEXT NOT NULL DEFAULT ''");
 
   const now = new Date().toISOString();
   const solo = db.prepare("SELECT id FROM hr_systemsetting WHERE id = 1").get();

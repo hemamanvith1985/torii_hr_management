@@ -766,6 +766,36 @@ test("Django pbkdf2_sha256 compatibility & end-to-end HRMS workflows", async () 
     const resOrderedReport = generateReportDataset("resigned_employees", {}, true);
     assert.equal(resOrderedReport.rows[0][1], "Blank ID New Joiner");
     assert.equal(resOrderedReport.rows[1][1], "Sample Veteran");
+
+    // Resignation Letter image upload, view/download & Recycle Bin file preservation
+    const fakePng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+    const fdResLetter = new FormData();
+    fdResLetter.append("resignation_letter", new Blob([new Uint8Array(fakePng)], { type: "image/png" }), "resignation_scan.png");
+    const putLetter = await reqWithCookie(baseUrl, `/api/hr-admin/resigned/${markEarlierRes.json.id}`, { method: "PUT", body: fdResLetter }, cookie);
+    assert.equal(putLetter.status, 200);
+    const listWithLetter = await reqWithCookie(baseUrl, "/api/hr-admin/resigned", {}, cookie);
+    assert.equal(listWithLetter.json.resigned_records[0].resignation_letter_original_name, "resignation_scan.png");
+    const getLetterRes = await fetch(`${baseUrl}/api/hr-admin/resigned/${markEarlierRes.json.id}/letter`, { headers: { cookie } });
+    assert.equal(getLetterRes.status, 200);
+    const letterBytes = Buffer.from(await getLetterRes.arrayBuffer());
+    assert.deepEqual(letterBytes, fakePng);
+
+    // Delete and restore resigned record preserves uploaded resignation letter
+    const delEarlierRes = await reqWithCookie(baseUrl, `/api/hr-admin/resigned/${markEarlierRes.json.id}`, { method: "DELETE" }, cookie);
+    assert.equal(delEarlierRes.status, 200);
+    const restoreEarlierRes = await reqWithCookie(
+      baseUrl,
+      `/api/settings/recycle-bin/${delEarlierRes.json.recycle_bin_id}/restore`,
+      { method: "POST" },
+      cookie
+    );
+    assert.equal(restoreEarlierRes.status, 200);
+    const listRestoredRes = await reqWithCookie(baseUrl, "/api/hr-admin/resigned", {}, cookie);
+    const restoredRec = listRestoredRes.json.resigned_records.find((r: any) => r.employee_id === listAfterBlank.json.employees[0].id);
+    assert.equal(restoredRec.resignation_letter_original_name, "resignation_scan.png");
+    const getRestoredLetter = await fetch(`${baseUrl}/api/hr-admin/resigned/${restoredRec.id}/letter`, { headers: { cookie } });
+    assert.equal(getRestoredLetter.status, 200);
+
     const salaryListRes = await reqWithCookie(baseUrl, "/api/hr-admin/salary", {}, cookie);
     assert.equal(salaryListRes.status, 200);
 

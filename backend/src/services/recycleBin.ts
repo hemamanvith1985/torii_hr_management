@@ -354,8 +354,17 @@ export function softDeleteResigned(resId: number, actor?: AuthUserSummary | null
     experience_letter_status: res.experience_letter_status,
     relieving_letter_status: res.relieving_letter_status,
     fnf_settlement_status: res.fnf_settlement_status,
+    resignation_letter_filename: res.resignation_letter_filename || "",
+    resignation_letter_original_name: res.resignation_letter_original_name || "",
     remarks: res.remarks,
   };
+  if (res.resignation_letter_filename) {
+    const paths = getPaths();
+    const src = path.resolve(paths.documentsDir, res.resignation_letter_filename);
+    if (src.startsWith(path.resolve(paths.documentsDir)) && fs.existsSync(src)) {
+      fs.renameSync(src, path.resolve(paths.trashFilesDir, res.resignation_letter_filename));
+    }
+  }
   const itemId = createBinItem(
     "resigned",
     "ResignedEmployee",
@@ -692,10 +701,17 @@ export function restoreRecycleBinItem(itemId: number, actor?: AuthUserSummary | 
         if (db.prepare("SELECT 1 FROM hr_resignedemployee WHERE employee_id = ?").get(emp.id)) {
           throw new Error(`${emp.full_name} already has an active Resigned Employee entry.`);
         }
+        const resLetterName = snap.resignation_letter_filename || "";
+        if (resLetterName) {
+          const src = path.resolve(paths.trashFilesDir, resLetterName);
+          if (src.startsWith(path.resolve(paths.trashFilesDir)) && fs.existsSync(src)) {
+            fs.renameSync(src, path.resolve(paths.documentsDir, resLetterName));
+          }
+        }
         db.prepare(
-          `INSERT INTO hr_resignedemployee (employee_id, resignation_date, last_working_date, notice_period_served, reason_for_resignation, handover_status, assets_returned, experience_letter_status, relieving_letter_status, fnf_settlement_status, remarks, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        ).run(emp.id, snap.resignation_date || null, snap.last_working_date || null, snap.notice_period_served || "", snap.reason_for_resignation || "", snap.handover_status || "Pending", snap.assets_returned || "Pending", snap.experience_letter_status || "Pending", snap.relieving_letter_status || "Pending", snap.fnf_settlement_status || "Pending", snap.remarks || "", now, now);
+          `INSERT INTO hr_resignedemployee (employee_id, resignation_date, last_working_date, notice_period_served, reason_for_resignation, handover_status, assets_returned, experience_letter_status, relieving_letter_status, fnf_settlement_status, resignation_letter_filename, resignation_letter_original_name, remarks, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ).run(emp.id, snap.resignation_date || null, snap.last_working_date || null, snap.notice_period_served || "", snap.reason_for_resignation || "", snap.handover_status || "Pending", snap.assets_returned || "Pending", snap.experience_letter_status || "Pending", snap.relieving_letter_status || "Pending", snap.fnf_settlement_status || "Pending", resLetterName, snap.resignation_letter_original_name || "", snap.remarks || "", now, now);
         db.prepare("UPDATE hr_employee SET employee_status = 'Resigned', updated_at = ? WHERE id = ?").run(now, emp.id);
       } else if (item.model_name === "EmployeeDocument") {
         const { emp, err } = getActiveEmp();

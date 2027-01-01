@@ -39,48 +39,73 @@ router.get("/resigned", requireModuleAccess("resigned"), (req, res) => {
   });
 });
 
-router.post("/resigned", requireAdmin, (req, res) => {
+router.post("/resigned", requireAdmin, upload.single("resignation_letter"), (req, res) => {
   const db = getDb();
+  const paths = getPaths();
   const b = req.body || {};
   const empId = Number(b.employee_pk || b.employee);
   if (!empId) {
     res.status(400).json({ error: "Please select an employee." });
     return;
   }
+
+  let newStoredName = "";
+  let newOrigName = "";
+  if (req.file) {
+    const ext = path.extname(req.file.originalname).toLowerCase();
+    if (!ALLOWED_DOC_EXTS.has(ext)) {
+      res.status(400).json({ error: `Unsupported file type '${ext}'. Upload JPG, PNG, WEBP, GIF, or PDF.` });
+      return;
+    }
+    newStoredName = `${crypto.randomBytes(12).toString("hex")}${ext}`;
+    fs.writeFileSync(path.join(paths.documentsDir, newStoredName), req.file.buffer);
+    newOrigName = req.file.originalname.slice(0, 240);
+  }
+
   const now = nowIso();
-  const exist = db.prepare("SELECT id FROM hr_resignedemployee WHERE employee_id = ?").get(empId) as { id: number } | undefined;
+  const exist = db.prepare("SELECT * FROM hr_resignedemployee WHERE employee_id = ?").get(empId) as Record<string, any> | undefined;
   let resId = 0;
   db.transaction(() => {
     if (exist) {
+      const storedFile = newStoredName || exist.resignation_letter_filename || "";
+      const origFile = newOrigName || exist.resignation_letter_original_name || "";
       db.prepare(
-        `UPDATE hr_resignedemployee SET resignation_date=?, last_working_date=?, notice_period_served=?, reason_for_resignation=?, handover_status=?, assets_returned=?, experience_letter_status=?, relieving_letter_status=?, fnf_settlement_status=?, remarks=?, updated_at=? WHERE id=?`
+        `UPDATE hr_resignedemployee SET resignation_date=?, last_working_date=?, notice_period_served=?, reason_for_resignation=?, handover_status=?, assets_returned=?, experience_letter_status=?, relieving_letter_status=?, fnf_settlement_status=?, resignation_letter_filename=?, resignation_letter_original_name=?, remarks=?, updated_at=? WHERE id=?`
       ).run(
         b.resignation_date || null, b.last_working_date || null, b.notice_period_served || "", b.reason_for_resignation || "",
         b.handover_status || "Pending", b.assets_returned || "Pending", b.experience_letter_status || "Pending",
-        b.relieving_letter_status || "Pending", b.fnf_settlement_status || "Pending", b.remarks || "", now, exist.id
+        b.relieving_letter_status || "Pending", b.fnf_settlement_status || "Pending", storedFile, origFile, b.remarks || "", now, exist.id
       );
       resId = exist.id;
     } else {
       const ins = db
         .prepare(
-          `INSERT INTO hr_resignedemployee (employee_id, resignation_date, last_working_date, notice_period_served, reason_for_resignation, handover_status, assets_returned, experience_letter_status, relieving_letter_status, fnf_settlement_status, remarks, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          `INSERT INTO hr_resignedemployee (employee_id, resignation_date, last_working_date, notice_period_served, reason_for_resignation, handover_status, assets_returned, experience_letter_status, relieving_letter_status, fnf_settlement_status, resignation_letter_filename, resignation_letter_original_name, remarks, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           empId, b.resignation_date || null, b.last_working_date || null, b.notice_period_served || "", b.reason_for_resignation || "",
           b.handover_status || "Pending", b.assets_returned || "Pending", b.experience_letter_status || "Pending",
-          b.relieving_letter_status || "Pending", b.fnf_settlement_status || "Pending", b.remarks || "", now, now
+          b.relieving_letter_status || "Pending", b.fnf_settlement_status || "Pending", newStoredName, newOrigName, b.remarks || "", now, now
         );
       resId = Number(ins.lastInsertRowid);
     }
     db.prepare("UPDATE hr_employee SET employee_status = 'Resigned', updated_at = ? WHERE id = ?").run(now, empId);
   })();
+
+  if (newStoredName && exist?.resignation_letter_filename) {
+    const oldTarget = path.resolve(paths.documentsDir, exist.resignation_letter_filename);
+    if (oldTarget.startsWith(path.resolve(paths.documentsDir)) && fs.existsSync(oldTarget)) {
+      fs.unlinkSync(oldTarget);
+    }
+  }
   logAudit(req.hrUser, "UPDATE", "ResignedEmployee", resId, `Saved resignation details for emp #${empId}`);
   res.json({ ok: true, id: resId });
 });
 
-router.put("/resigned/:id", requireAdmin, (req, res) => {
+router.put("/resigned/:id", requireAdmin, upload.single("resignation_letter"), (req, res) => {
   const db = getDb();
+  const paths = getPaths();
   const resId = Number(req.params.id);
   const ex = db.prepare("SELECT * FROM hr_resignedemployee WHERE id = ?").get(resId) as Record<string, any> | undefined;
   if (!ex) {
@@ -88,8 +113,26 @@ router.put("/resigned/:id", requireAdmin, (req, res) => {
     return;
   }
   const b = req.body || {};
+
+  let storedFile = ex.resignation_letter_filename || "";
+  let origFile = ex.resignation_letter_original_name || "";
+  const removeLetter = String(b.remove_resignation_letter || "") === "true" || b.remove_resignation_letter === true;
+  if (req.file) {
+    const ext = path.extname(req.file.originalname).toLowerCase();
+    if (!ALLOWED_DOC_EXTS.has(ext)) {
+      res.status(400).json({ error: `Unsupported file type '${ext}'. Upload JPG, PNG, WEBP, GIF, or PDF.` });
+      return;
+    }
+    storedFile = `${crypto.randomBytes(12).toString("hex")}${ext}`;
+    fs.writeFileSync(path.join(paths.documentsDir, storedFile), req.file.buffer);
+    origFile = req.file.originalname.slice(0, 240);
+  } else if (removeLetter) {
+    storedFile = "";
+    origFile = "";
+  }
+
   db.prepare(
-    `UPDATE hr_resignedemployee SET resignation_date=?, last_working_date=?, notice_period_served=?, reason_for_resignation=?, handover_status=?, assets_returned=?, experience_letter_status=?, relieving_letter_status=?, fnf_settlement_status=?, remarks=?, updated_at=? WHERE id=?`
+    `UPDATE hr_resignedemployee SET resignation_date=?, last_working_date=?, notice_period_served=?, reason_for_resignation=?, handover_status=?, assets_returned=?, experience_letter_status=?, relieving_letter_status=?, fnf_settlement_status=?, resignation_letter_filename=?, resignation_letter_original_name=?, remarks=?, updated_at=? WHERE id=?`
   ).run(
     b.resignation_date === "" ? null : (b.resignation_date ?? ex.resignation_date),
     b.last_working_date === "" ? null : (b.last_working_date ?? ex.last_working_date),
@@ -100,12 +143,45 @@ router.put("/resigned/:id", requireAdmin, (req, res) => {
     b.experience_letter_status ?? ex.experience_letter_status,
     b.relieving_letter_status ?? ex.relieving_letter_status,
     b.fnf_settlement_status ?? ex.fnf_settlement_status,
+    storedFile,
+    origFile,
     b.remarks ?? ex.remarks,
     nowIso(),
     resId
   );
+
+  if ((req.file || removeLetter) && ex.resignation_letter_filename && ex.resignation_letter_filename !== storedFile) {
+    const oldTarget = path.resolve(paths.documentsDir, ex.resignation_letter_filename);
+    if (oldTarget.startsWith(path.resolve(paths.documentsDir)) && fs.existsSync(oldTarget)) {
+      fs.unlinkSync(oldTarget);
+    }
+  }
   logAudit(req.hrUser, "UPDATE", "ResignedEmployee", resId, `Updated resignation #${resId}`);
   res.json({ ok: true });
+});
+
+router.get("/resigned/:id/letter", requireModuleAccess("resigned"), (req, res) => {
+  const db = getDb();
+  const paths = getPaths();
+  const row = db
+    .prepare("SELECT id, resignation_letter_filename, resignation_letter_original_name FROM hr_resignedemployee WHERE id = ?")
+    .get(Number(req.params.id)) as { id: number; resignation_letter_filename?: string; resignation_letter_original_name?: string } | undefined;
+  if (!row?.resignation_letter_filename) {
+    res.status(404).json({ error: "Resignation letter not uploaded." });
+    return;
+  }
+  const target = path.resolve(paths.documentsDir, row.resignation_letter_filename);
+  if (!target.startsWith(path.resolve(paths.documentsDir)) || !fs.existsSync(target)) {
+    res.status(404).json({ error: "Resignation letter file missing on disk." });
+    return;
+  }
+  const filename = row.resignation_letter_original_name || row.resignation_letter_filename;
+  if (String(req.query.download || "") === "1") {
+    logAudit(req.hrUser, "DOCUMENT_DOWNLOAD", "ResignedEmployee", row.id, `Downloaded resignation letter '${filename}'`);
+    res.download(target, filename);
+    return;
+  }
+  res.sendFile(target);
 });
 
 router.delete("/resigned/:id", requireAdmin, (req, res) => {
