@@ -768,6 +768,8 @@ test("Django pbkdf2_sha256 compatibility & end-to-end HRMS workflows", async () 
     const resOrderedReport = generateReportDataset("resigned_employees", {}, true);
     assert.equal(resOrderedReport.rows[0][1], "Blank ID New Joiner");
     assert.equal(resOrderedReport.rows[1][1], "Sample Veteran");
+    const salaryListRes = await reqWithCookie(baseUrl, "/api/hr-admin/salary", {}, cookie);
+    assert.equal(salaryListRes.status, 200);
 
     // Bulk delete security check: blocked without Admin password (403), succeeds with valid password + creates Safety backup
     const blockedEmpBulk = await reqWithCookie(

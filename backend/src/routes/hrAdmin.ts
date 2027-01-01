@@ -251,7 +251,7 @@ router.get("/salary", requireAdmin, (req, res) => {
     sql += " AND (e.full_name LIKE ? OR e.employee_id LIKE ?)";
     args.push(`%${q}%`, `%${q}%`);
   }
-  sql += ` ${resolveResignedOrderClause("r", "e")}`;
+  sql += ` ${resolveEmployeeOrderClause(undefined, "e")}`;
   const rows = (db.prepare(sql).all(...args) as Array<Record<string, any>>).map((s) => {
     const lop = (
       db.prepare("SELECT COALESCE(SUM(days), 0) AS t FROM hr_loprecord WHERE employee_id = ? AND year = ? AND month = ?").get(s.employee_id, year, month) as any
