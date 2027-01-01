@@ -119,7 +119,7 @@ router.get("/module/:moduleKey/template", requireModuleAccess("dashboard"), asyn
     return;
   }
   const tpl = generateModuleTemplate(moduleKey);
-  const buf = await exportGenericExcelBuffer(tpl.title, tpl.headers, tpl.rows);
+  const buf = await exportGenericExcelBuffer(tpl.title, tpl.headers, tpl.rows, tpl.dropdowns);
   res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
   res.setHeader("Content-Disposition", `attachment; filename="torii_${moduleKey}_template.xlsx"`);
   res.send(buf);

@@ -8,7 +8,7 @@ import { computeEmploymentDuration } from "../services/reports.js";
 import { getModuleRecycleItems, softDeleteDocument, softDeleteResigned, softDeleteSalary } from "../services/recycleBin.js";
 import { logAudit } from "../utils/audit.js";
 import { requireAdmin, requireModuleAccess } from "../utils/auth.js";
-import { resolveEmployeeOrderClause } from "../utils/employeeSort.js";
+import { resolveEmployeeOrderClause, resolveResignedOrderClause } from "../utils/employeeSort.js";
 import { nowIso, todayIso } from "../utils/format.js";
 
 const router = Router();
@@ -26,7 +26,7 @@ router.get("/resigned", requireModuleAccess("resigned"), (req, res) => {
     sql += " AND (e.full_name LIKE ? OR e.employee_id LIKE ?)";
     args.push(`%${q}%`, `%${q}%`);
   }
-  sql += ` ${resolveEmployeeOrderClause(undefined, "e")}`;
+  sql += ` ${resolveResignedOrderClause("r", "e")}`;
   const rows = (db.prepare(sql).all(...args) as Array<Record<string, any>>).map((r) => ({
     ...r,
     total_employment_duration: computeEmploymentDuration(r.date_of_joining, r.last_working_date),
@@ -251,7 +251,7 @@ router.get("/salary", requireAdmin, (req, res) => {
     sql += " AND (e.full_name LIKE ? OR e.employee_id LIKE ?)";
     args.push(`%${q}%`, `%${q}%`);
   }
-  sql += ` ${resolveEmployeeOrderClause(undefined, "e")}`;
+  sql += ` ${resolveResignedOrderClause("r", "e")}`;
   const rows = (db.prepare(sql).all(...args) as Array<Record<string, any>>).map((s) => {
     const lop = (
       db.prepare("SELECT COALESCE(SUM(days), 0) AS t FROM hr_loprecord WHERE employee_id = ? AND year = ? AND month = ?").get(s.employee_id, year, month) as any

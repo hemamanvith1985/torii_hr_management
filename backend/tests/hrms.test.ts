@@ -677,7 +677,7 @@ test("Django pbkdf2_sha256 compatibility & end-to-end HRMS workflows", async () 
     assert.equal(listAfterBlank.json.employees[0].faculty_id, "");
     assert.equal(listAfterBlank.json.employees[0].designation, "Associate Trainer");
 
-    // Resigned Employees template matches exact 10-column tracker format & reflects live resigned records
+    // Resigned Employees template matches exact website options & reflects live resigned records + Excel dropdowns
     const markRes = await reqWithCookie(
       baseUrl,
       "/api/hr-admin/resigned",
@@ -687,7 +687,11 @@ test("Django pbkdf2_sha256 compatibility & end-to-end HRMS workflows", async () 
           employee_pk: emp2.json.id,
           resignation_date: "2026-11-01",
           last_working_date: "2026-12-01",
+          notice_period_served: "30 Days",
           handover_status: "Completed",
+          assets_returned: "Yes",
+          experience_letter_status: "Issued",
+          relieving_letter_status: "Pending",
           fnf_settlement_status: "Pending",
           remarks: "Notice served",
         }),
@@ -696,19 +700,74 @@ test("Django pbkdf2_sha256 compatibility & end-to-end HRMS workflows", async () 
     );
     assert.equal(markRes.status, 200);
     const { generateModuleTemplate } = await import("../src/services/excelImport.js");
+    const { exportGenericExcelBuffer: buildResTplExcel } = await import("../src/services/reports.js");
+    const ExcelJS = (await import("exceljs")).default;
     const resTpl = generateModuleTemplate("resigned");
     assert.deepEqual(resTpl.headers, [
       "Employee ID", "Employee Name", "Department", "Designation", "Date of Joining",
-      "Last Working Date", "Service Duration", "Handover", "F&F Settlement", "Remarks",
+      "Resignation Date", "Last Working Date", "Notice Period Served", "Service Duration",
+      "Handover", "Assets Returned", "Experience Letter", "Relieving Letter", "F&F Settlement", "Remarks",
     ]);
     assert.equal(resTpl.rows.length, 1);
     assert.equal(resTpl.rows[0][0], "0007");
     assert.equal(resTpl.rows[0][1], "Sample Veteran");
     assert.equal(resTpl.rows[0][2], "TORII");
     assert.equal(resTpl.rows[0][3], "Lead");
-    assert.equal(resTpl.rows[0][7], "Completed");
-    assert.equal(resTpl.rows[0][8], "Pending");
-    assert.equal(resTpl.rows[0][9], "Notice served");
+    assert.equal(resTpl.rows[0][7], "30 Days");
+    assert.equal(resTpl.rows[0][9], "Completed");
+    assert.equal(resTpl.rows[0][10], "Yes");
+    assert.equal(resTpl.rows[0][11], "Issued");
+    assert.equal(resTpl.rows[0][12], "Pending");
+    assert.equal(resTpl.rows[0][13], "Pending");
+    assert.equal(resTpl.rows[0][14], "Notice served");
+
+    const tplBuf = await buildResTplExcel(resTpl.title, resTpl.headers, resTpl.rows, resTpl.dropdowns);
+    const resWb = new ExcelJS.Workbook();
+    await resWb.xlsx.load(tplBuf as any);
+    const resWs = resWb.worksheets[0];
+    assert.equal(resWs.getCell(5, 10).dataValidation?.formulae?.[0], '"Pending,In Progress,Completed,Not Applicable"');
+    assert.equal(resWs.getCell(5, 11).dataValidation?.formulae?.[0], '"Pending,Yes,No,Partial,Not Applicable"');
+    assert.equal(resWs.getCell(5, 12).dataValidation?.formulae?.[0], '"Pending,Issued,Not Applicable"');
+    assert.equal(resWs.getCell(5, 13).dataValidation?.formulae?.[0], '"Pending,Issued,Not Applicable"');
+    assert.equal(resWs.getCell(5, 14).dataValidation?.formulae?.[0], '"Pending,In Progress,Completed,On Hold"');
+
+    // Re-importing the downloaded resigned template preserves Relieving Letter vs Last Working Date mapping
+    const fdResTpl = new FormData();
+    fdResTpl.append("excel_file", new Blob([new Uint8Array(tplBuf)]), "torii_resigned_template.xlsx");
+    fdResTpl.append("forced_type", "resigned_employees");
+    const resReimportAnalyze = await reqWithCookie(baseUrl, "/api/import-export/analyze", { method: "POST", body: fdResTpl }, cookie);
+    assert.equal(resReimportAnalyze.status, 200);
+    const analyzedResSheet = resReimportAnalyze.json.sheets[0];
+    assert.equal(analyzedResSheet.mapping["6"], "last_working_date");
+    assert.equal(analyzedResSheet.mapping["12"], "relieving_letter_status");
+
+    // Adding an earlier resigned employee (2025-10-31) orders chronologically before 2026-12-01 in tracker, template & report
+    const markEarlierRes = await reqWithCookie(
+      baseUrl,
+      "/api/hr-admin/resigned",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          employee_pk: listAfterBlank.json.employees[0].id,
+          resignation_date: "2025-10-01",
+          last_working_date: "2025-10-31",
+          handover_status: "Completed",
+          fnf_settlement_status: "Completed",
+          remarks: "Earlier exit",
+        }),
+      },
+      cookie
+    );
+    assert.equal(markEarlierRes.status, 200);
+    const resOrderedList = await reqWithCookie(baseUrl, "/api/hr-admin/resigned", {}, cookie);
+    assert.equal(resOrderedList.json.resigned_records[0].last_working_date, "2025-10-31");
+    assert.equal(resOrderedList.json.resigned_records[1].last_working_date, "2026-12-01");
+    const resOrderedTpl = generateModuleTemplate("resigned");
+    assert.equal(resOrderedTpl.rows[0][1], "Blank ID New Joiner");
+    assert.equal(resOrderedTpl.rows[1][1], "Sample Veteran");
+    const resOrderedReport = generateReportDataset("resigned_employees", {}, true);
+    assert.equal(resOrderedReport.rows[0][1], "Blank ID New Joiner");
+    assert.equal(resOrderedReport.rows[1][1], "Sample Veteran");
 
     // Bulk delete security check: blocked without Admin password (403), succeeds with valid password + creates Safety backup
     const blockedEmpBulk = await reqWithCookie(

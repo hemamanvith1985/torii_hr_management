@@ -5,7 +5,7 @@ import * as XLSX from "xlsx";
 import { getDb, getPaths } from "../db/connection.js";
 import type { AuthUserSummary } from "../utils/audit.js";
 import { logAudit } from "../utils/audit.js";
-import { resolveEmployeeOrderClause } from "../utils/employeeSort.js";
+import { resolveEmployeeOrderClause, resolveResignedOrderClause } from "../utils/employeeSort.js";
 import { MONTH_NAMES, fmtDateDisplay, nowIso, parseDec, round2, toIsoDate, todayIso } from "../utils/format.js";
 import { syncAttendanceSideEffects, syncLeaveApplicationLopSideEffects } from "./leaveEngine.js";
 import { computeEmploymentDuration } from "./reports.js";
@@ -461,6 +461,7 @@ function autoMapColumns(headers: string[], sheetType: string): Record<string, st
       else if (hl.includes("department")) mapping[colKey] = "department";
       else if (hl.includes("joining") || hl === "doj") mapping[colKey] = "date_of_joining";
       else if (hl.includes("resignation")) mapping[colKey] = "resignation_date";
+      else if (hl.includes("relieving letter")) mapping[colKey] = "relieving_letter_status";
       else if (hl.includes("last working") || hl.includes("reliev")) mapping[colKey] = "last_working_date";
       else if (hl.includes("notice")) mapping[colKey] = "notice_period_served";
       else if (hl.includes("reason")) mapping[colKey] = "reason_for_resignation";
@@ -1161,11 +1162,15 @@ export function executeStagedImport(
             db.prepare(
               `UPDATE hr_resignedemployee SET resignation_date = COALESCE(?, resignation_date), last_working_date = COALESCE(?, last_working_date),
                notice_period_served = COALESCE(NULLIF(?, ''), notice_period_served), reason_for_resignation = COALESCE(NULLIF(?, ''), reason_for_resignation),
-               handover_status = COALESCE(NULLIF(?, ''), handover_status), fnf_settlement_status = COALESCE(NULLIF(?, ''), fnf_settlement_status),
+               handover_status = COALESCE(NULLIF(?, ''), handover_status), assets_returned = COALESCE(NULLIF(?, ''), assets_returned),
+               experience_letter_status = COALESCE(NULLIF(?, ''), experience_letter_status), relieving_letter_status = COALESCE(NULLIF(?, ''), relieving_letter_status),
+               fnf_settlement_status = COALESCE(NULLIF(?, ''), fnf_settlement_status),
                remarks = COALESCE(NULLIF(?, ''), remarks), updated_at = ? WHERE id = ?`
             ).run(
               resDt, lwd, String(rowData.notice_period_served || ""), String(rowData.reason_for_resignation || ""),
-              cleanText(rowData.handover_status), cleanText(rowData.fnf_settlement_status),
+              cleanText(rowData.handover_status), cleanText(rowData.assets_returned),
+              cleanText(rowData.experience_letter_status), cleanText(rowData.relieving_letter_status),
+              cleanText(rowData.fnf_settlement_status),
               cleanText(rowData.remarks), now, existRes.id
             );
           } else {
@@ -1342,7 +1347,12 @@ export function executeStagedImport(
   };
 }
 
-export function generateModuleTemplate(moduleKey: string): { title: string; headers: string[]; rows: string[][] } {
+export function generateModuleTemplate(moduleKey: string): {
+  title: string;
+  headers: string[];
+  rows: string[][];
+  dropdowns?: Record<number, string[]>;
+} {
   switch (moduleKey) {
     case "employees":
       return {
@@ -1398,34 +1408,48 @@ export function generateModuleTemplate(moduleKey: string): { title: string; head
         .prepare(
           `SELECT r.*, e.employee_id AS emp_code, e.full_name, e.department, e.designation, e.date_of_joining
            FROM hr_resignedemployee r JOIN hr_employee e ON e.id = r.employee_id
-           WHERE e.is_deleted = 0 ${resolveEmployeeOrderClause(undefined, "e")}`
+           WHERE e.is_deleted = 0 ${resolveResignedOrderClause("r", "e")}`
         )
         .all() as Array<Record<string, any>>;
       const headers = [
         "Employee ID", "Employee Name", "Department", "Designation", "Date of Joining",
-        "Last Working Date", "Service Duration", "Handover", "F&F Settlement", "Remarks",
+        "Resignation Date", "Last Working Date", "Notice Period Served", "Service Duration",
+        "Handover", "Assets Returned", "Experience Letter", "Relieving Letter", "F&F Settlement", "Remarks",
       ];
       const rows = resignedRows.length
         ? resignedRows.map((r) => [
             r.emp_code,
             r.full_name,
-            r.department || "—",
-            r.designation || "—",
-            fmtDateDisplay(r.date_of_joining),
-            fmtDateDisplay(r.last_working_date),
+            r.department || "",
+            r.designation || "",
+            r.date_of_joining ? fmtDateDisplay(r.date_of_joining) : "",
+            r.resignation_date ? fmtDateDisplay(r.resignation_date) : "",
+            r.last_working_date ? fmtDateDisplay(r.last_working_date) : "",
+            r.notice_period_served || "",
             computeEmploymentDuration(r.date_of_joining, r.last_working_date),
             r.handover_status || "Pending",
+            r.assets_returned || "Pending",
+            r.experience_letter_status || "Pending",
+            r.relieving_letter_status || "Pending",
             r.fnf_settlement_status || "Pending",
-            r.remarks || "—",
+            r.remarks || "",
           ])
         : [[
             "1001", "Sample Resigned Staff", "Torii Minds", "Executive", "15 December 2025",
-            "05 December 2026", "0 Years 11 Months", "Pending", "Pending", "",
+            "05 November 2026", "05 December 2026", "30 Days", "0 Years 11 Months",
+            "Pending", "Pending", "Pending", "Pending", "Pending", "",
           ]];
       return {
         title: "Resigned Employees Template",
         headers,
         rows,
+        dropdowns: {
+          9: ["Pending", "In Progress", "Completed", "Not Applicable"],
+          10: ["Pending", "Yes", "No", "Partial", "Not Applicable"],
+          11: ["Pending", "Issued", "Not Applicable"],
+          12: ["Pending", "Issued", "Not Applicable"],
+          13: ["Pending", "In Progress", "Completed", "On Hold"],
+        },
       };
     }
     case "salary":

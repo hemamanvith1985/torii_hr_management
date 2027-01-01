@@ -3,7 +3,7 @@ import path from "node:path";
 import ExcelJS from "exceljs";
 import PDFDocument from "pdfkit";
 import { getDb } from "../db/connection.js";
-import { resolveEmployeeOrderClause } from "../utils/employeeSort.js";
+import { resolveEmployeeOrderClause, resolveResignedOrderClause } from "../utils/employeeSort.js";
 import { MONTH_NAMES, fmtDateDisplay, fmtNum, round2, todayIso } from "../utils/format.js";
 import {
   buildAnnualLeaveSummary,
@@ -497,7 +497,7 @@ export function generateReportDataset(reportKey: string, params: ReportFilterPar
     const items = db
       .prepare(
         `SELECT r.*, e.employee_id AS emp_code, e.full_name, e.department, e.designation, e.date_of_joining
-         FROM hr_resignedemployee r JOIN hr_employee e ON e.id = r.employee_id ${where ? `${where} AND e.is_deleted = 0` : "WHERE e.is_deleted = 0"} ${resolveEmployeeOrderClause(undefined, "e")}`
+         FROM hr_resignedemployee r JOIN hr_employee e ON e.id = r.employee_id ${where ? `${where} AND e.is_deleted = 0` : "WHERE e.is_deleted = 0"} ${resolveResignedOrderClause("r", "e")}`
       )
       .all(...args) as Array<any>;
     return {
@@ -648,7 +648,12 @@ export function computeEmploymentDuration(dojStr: string | null | undefined, lwd
   return `${years} Year${years !== 1 ? "s" : ""} ${months} Month${months !== 1 ? "s" : ""}`;
 }
 
-export async function exportGenericExcelBuffer(title: string, headers: string[], rows: string[][]): Promise<Buffer> {
+export async function exportGenericExcelBuffer(
+  title: string,
+  headers: string[],
+  rows: string[][],
+  columnDropdowns?: Record<number, string[]>
+): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet(title.replace(/[\\/?*\[\]:]/g, " ").slice(0, 31) || "Report");
 
@@ -685,6 +690,23 @@ export async function exportGenericExcelBuffer(title: string, headers: string[],
       cell.alignment = { vertical: "middle", wrapText: true };
     });
   });
+
+  if (columnDropdowns) {
+    const maxDataRow = Math.max(headerRowIdx + rows.length + 50, 100);
+    for (const [colIdxStr, options] of Object.entries(columnDropdowns)) {
+      const colNum = Number(colIdxStr) + 1;
+      if (!Number.isFinite(colNum) || colNum < 1 || !options.length) continue;
+      const formula = `"${options.map((opt) => opt.replace(/"/g, '""')).join(",")}"`;
+      for (let r = headerRowIdx + 1; r <= maxDataRow; r += 1) {
+        ws.getCell(r, colNum).dataValidation = {
+          type: "list",
+          allowBlank: true,
+          formulae: [formula],
+          showErrorMessage: false,
+        };
+      }
+    }
+  }
 
   headers.forEach((h, i) => {
     const maxLen = Math.max(h.length, ...rows.slice(0, 200).map((r) => String(r[i] ?? "").length));

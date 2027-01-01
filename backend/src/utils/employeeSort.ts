@@ -55,3 +55,12 @@ export function resolveEmployeeOrderClause(sortParam?: unknown, alias = ""): str
   }
   return `ORDER BY ${col("full_name")} ASC, ${col("employee_id")} ASC`;
 }
+
+/** Orders resigned records chronologically by earliest Last Working Date, then Resignation Date, with blanks last. */
+export function resolveResignedOrderClause(resAlias = "r", empAlias = "e"): string {
+  const rc = (name: string) => (resAlias ? `${resAlias}.${name}` : name);
+  const ec = (name: string) => (empAlias ? `${empAlias}.${name}` : name);
+  const lwd = rc("last_working_date");
+  const rdt = rc("resignation_date");
+  return `ORDER BY CASE WHEN COALESCE(TRIM(${lwd}), '') = '' THEN 1 ELSE 0 END ASC, ${lwd} ASC, CASE WHEN COALESCE(TRIM(${rdt}), '') = '' THEN 1 ELSE 0 END ASC, ${rdt} ASC, ${ec("full_name")} ASC`;
+}
